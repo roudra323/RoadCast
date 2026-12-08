@@ -11,6 +11,8 @@ from django.conf import settings
 from django.core.cache import cache
 
 from routing.api.exceptions import (
+    GEOCODE_UNAVAILABLE,
+    PROVIDER_NOT_CONFIGURED,
     UpstreamRateLimitError,
     UpstreamServiceError,
     UpstreamTimeoutError,
@@ -36,7 +38,7 @@ def get_tomtom_api_key() -> str:
     api_key = str(getattr(settings, "TOMTOM_API_KEY", "")).strip()
     if not api_key:
         msg = "Routing/geocoding provider key is not configured on the server."
-        raise UpstreamServiceError(msg)
+        raise UpstreamServiceError(msg, code=PROVIDER_NOT_CONFIGURED)
     return api_key
 
 
@@ -101,11 +103,11 @@ def _parse_search_results(payload: object) -> tuple[GeocodeMatch, ...]:
     """Validate TomTom Search API response structure and deduplicate matches."""
     if not isinstance(payload, dict):
         msg = "Unexpected response structure from TomTom Search API."
-        raise UpstreamServiceError(msg)
+        raise UpstreamServiceError(msg, code=GEOCODE_UNAVAILABLE)
     raw_results = payload.get("results")
     if not isinstance(raw_results, list):
         msg = "Unexpected response structure from TomTom Search API."
-        raise UpstreamServiceError(msg)
+        raise UpstreamServiceError(msg, code=GEOCODE_UNAVAILABLE)
 
     matches: list[GeocodeMatch] = []
     seen: set[tuple[str, float, float]] = set()
@@ -143,23 +145,23 @@ def _fetch_tomtom_search_payload(cleaned_query: str, api_key: str) -> object:
             response = client.get(url, params=params)
     except httpx.TimeoutException:
         msg = "Location search timed out."
-        raise UpstreamTimeoutError(msg) from None
+        raise UpstreamTimeoutError(msg, code=GEOCODE_UNAVAILABLE) from None
     except httpx.HTTPError:
         msg = "Unable to reach location search provider."
-        raise UpstreamServiceError(msg) from None
+        raise UpstreamServiceError(msg, code=GEOCODE_UNAVAILABLE) from None
 
     if response.status_code == 429:
         msg = "Location search rate limit reached."
         raise UpstreamRateLimitError(msg)
     if response.status_code != 200:
         msg = f"Location search failed with HTTP {response.status_code}."
-        raise UpstreamServiceError(msg)
+        raise UpstreamServiceError(msg, code=GEOCODE_UNAVAILABLE)
 
     try:
         return response.json()
     except ValueError:
         msg = "Invalid JSON from location search provider."
-        raise UpstreamServiceError(msg) from None
+        raise UpstreamServiceError(msg, code=GEOCODE_UNAVAILABLE) from None
 
 
 def search_places(query: str) -> tuple[GeocodeMatch, ...]:

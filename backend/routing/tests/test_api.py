@@ -169,7 +169,7 @@ def test_geocode_endpoint_handles_timeout_and_upstream_error_without_leaking_key
     timeout_res = client.get("/api/geocode", {"q": "Denver"})
 
     assert timeout_res.status_code == status.HTTP_504_GATEWAY_TIMEOUT
-    assert timeout_res.json()["error"]["code"] == "upstream_timeout"
+    assert timeout_res.json()["error"]["code"] == "geocode_unavailable"
     assert "secret-test-tomtom-key" not in timeout_res.content.decode("utf-8")
 
     def _return_500(_self: httpx.Client, url: str, *, params: dict[str, str]) -> httpx.Response:
@@ -180,7 +180,7 @@ def test_geocode_endpoint_handles_timeout_and_upstream_error_without_leaking_key
     error_res = client.get("/api/geocode", {"q": "Chicago"})
 
     assert error_res.status_code == status.HTTP_502_BAD_GATEWAY
-    assert error_res.json()["error"]["code"] == "upstream_error"
+    assert error_res.json()["error"]["code"] == "geocode_unavailable"
     assert "secret-test-tomtom-key" not in error_res.content.decode("utf-8")
 
 

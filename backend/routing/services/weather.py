@@ -18,6 +18,7 @@ from django.conf import settings
 from django.core.cache import cache
 
 from routing.api.exceptions import (
+    WEATHER_UNAVAILABLE,
     DomainError,
     UpstreamRateLimitError,
     UpstreamServiceError,
@@ -53,6 +54,8 @@ _RECENT_LOCATION_CALLS: Final[deque[tuple[float, int]]] = deque()
 
 class _WeatherContractError(UpstreamServiceError):
     """Raised when Open-Meteo returns incompatible units that must never fall back to cache."""
+
+    error_code = WEATHER_UNAVAILABLE
 
 
 @dataclass(frozen=True, slots=True)
@@ -160,6 +163,14 @@ def _coerce_float(value: object) -> float | None:
     return float(value)
 
 
+def _coerce_measurement(value: object) -> float | None:
+    """Coerce a physical reading, treating NaN, infinite or negative values as missing."""
+    number = _coerce_float(value)
+    if number is None or not math.isfinite(number) or number < 0.0:
+        return None
+    return number
+
+
 def _assert_expected_units(item: dict[object, object]) -> None:
     """Validate Open-Meteo hourly_units contract to fail loudly on silent metric drift."""
     units = item.get("hourly_units")
@@ -180,7 +191,7 @@ def _build_cell_forecast_from_columns(
     cell: tuple[float, float],
     columns: tuple[list[object], ...],
 ) -> HourlyCellForecast:
-    """Filter valid hourly tuples, sum rain + showers, and build HourlyCellForecast."""
+    """Keep hours with finite, non-negative readings, sum rain + showers, and build the forecast."""
     raw_time, raw_wind, raw_gusts, raw_rain, raw_showers, raw_snow = columns
     times_out: list[int] = []
     wind_out: list[float] = []
@@ -198,10 +209,10 @@ def _build_cell_forecast_from_columns(
         strict=True,
     ):
         ts_num = _coerce_float(ts_v)
-        wind_num = _coerce_float(w_v)
-        rain_num = _coerce_float(r_v)
-        showers_num = _coerce_float(sh_v)
-        snow_num = _coerce_float(sn_v)
+        wind_num = _coerce_measurement(w_v)
+        rain_num = _coerce_measurement(r_v)
+        showers_num = _coerce_measurement(sh_v)
+        snow_num = _coerce_measurement(sn_v)
         if (
             ts_num is None
             or wind_num is None
@@ -210,7 +221,7 @@ def _build_cell_forecast_from_columns(
             or snow_num is None
         ):
             continue
-        gust_num = _coerce_float(g_v)
+        gust_num = _coerce_measurement(g_v)
         times_out.append(int(ts_num))
         wind_out.append(wind_num)
         gusts_out.append(gust_num if gust_num is not None else wind_num)
@@ -219,7 +230,7 @@ def _build_cell_forecast_from_columns(
 
     if not times_out:
         msg = "Weather provider returned no usable forecast hours."
-        raise UpstreamServiceError(msg)
+        raise UpstreamServiceError(msg, code=WEATHER_UNAVAILABLE)
 
     return HourlyCellForecast(
         lat_cell=cell[0],
@@ -240,19 +251,19 @@ def _parse_single_cell_payload(
     """Validate units and parse one Open-Meteo cell forecast, summing rain + showers."""
     if not isinstance(item, dict):
         msg = "Unexpected cell structure from weather provider."
-        raise UpstreamServiceError(msg)
+        raise UpstreamServiceError(msg, code=WEATHER_UNAVAILABLE)
     _assert_expected_units(item)
 
     hourly = item.get("hourly")
     if not isinstance(hourly, dict):
         msg = "Weather provider omitted hourly forecast series."
-        raise UpstreamServiceError(msg)
+        raise UpstreamServiceError(msg, code=WEATHER_UNAVAILABLE)
 
     keys = ("time", "wind_speed_10m", "wind_gusts_10m", "rain", "showers", "snowfall")
     raw_cols = [hourly.get(k) for k in keys]
     if not all(isinstance(col, list) for col in raw_cols):
         msg = "Weather provider returned malformed hourly arrays."
-        raise UpstreamServiceError(msg)
+        raise UpstreamServiceError(msg, code=WEATHER_UNAVAILABLE)
 
     typed_cols = tuple(col for col in raw_cols if isinstance(col, list))
     first_len = len(typed_cols[0])
@@ -262,7 +273,7 @@ def _parse_single_cell_payload(
         or any(len(c) != first_len for c in typed_cols)
     ):
         msg = "Weather provider returned empty or mismatched hourly array lengths."
-        raise UpstreamServiceError(msg)
+        raise UpstreamServiceError(msg, code=WEATHER_UNAVAILABLE)
 
     return _build_cell_forecast_from_columns(cell, typed_cols)
 
@@ -290,23 +301,23 @@ def _request_open_meteo_chunk(chunk: Sequence[tuple[float, float]]) -> list[Hour
             response = client.get(OPEN_METEO_FORECAST_URL, params=params)
     except httpx.TimeoutException:
         msg = "Weather forecast request timed out."
-        raise UpstreamTimeoutError(msg) from None
+        raise UpstreamTimeoutError(msg, code=WEATHER_UNAVAILABLE) from None
     except httpx.HTTPError:
         msg = "Unable to reach weather forecast provider."
-        raise UpstreamServiceError(msg) from None
+        raise UpstreamServiceError(msg, code=WEATHER_UNAVAILABLE) from None
 
     if response.status_code == 429:
         msg = "Weather forecast rate limit reached."
         raise UpstreamRateLimitError(msg)
     if response.status_code != 200:
         msg = f"Weather forecast failed with HTTP {response.status_code}."
-        raise UpstreamServiceError(msg)
+        raise UpstreamServiceError(msg, code=WEATHER_UNAVAILABLE)
 
     try:
         payload: object = response.json()
     except ValueError:
         msg = "Invalid JSON from weather forecast provider."
-        raise UpstreamServiceError(msg) from None
+        raise UpstreamServiceError(msg, code=WEATHER_UNAVAILABLE) from None
 
     if len(chunk) == 1 and isinstance(payload, dict):
         items: list[object] = [payload]
@@ -314,7 +325,7 @@ def _request_open_meteo_chunk(chunk: Sequence[tuple[float, float]]) -> list[Hour
         items = payload
     else:
         msg = "Unexpected batch payload shape from weather forecast provider."
-        raise UpstreamServiceError(msg)
+        raise UpstreamServiceError(msg, code=WEATHER_UNAVAILABLE)
 
     return [_parse_single_cell_payload(cell, item) for cell, item in zip(chunk, items, strict=True)]
 

@@ -13,6 +13,8 @@ from django.conf import settings
 from django.core.cache import cache
 
 from routing.api.exceptions import (
+    NO_ROUTE_FOUND,
+    ROUTING_UNAVAILABLE,
     DomainError,
     UpstreamRateLimitError,
     UpstreamServiceError,
@@ -123,26 +125,26 @@ def _request_tomtom_routes(
             response = client.get(url, params=params)
     except httpx.TimeoutException:
         msg = "Truck routing request timed out."
-        raise UpstreamTimeoutError(msg) from None
+        raise UpstreamTimeoutError(msg, code=ROUTING_UNAVAILABLE) from None
     except httpx.HTTPError:
         msg = "Unable to reach truck routing provider."
-        raise UpstreamServiceError(msg) from None
+        raise UpstreamServiceError(msg, code=ROUTING_UNAVAILABLE) from None
 
     if response.status_code == 429:
         msg = "Truck routing rate limit reached."
         raise UpstreamRateLimitError(msg)
     if response.status_code == 400:
         msg = "No viable truck-legal route could be calculated between these locations."
-        raise UpstreamServiceError(msg)
+        raise UpstreamServiceError(msg, code=NO_ROUTE_FOUND)
     if response.status_code != 200:
         msg = f"Truck routing failed with HTTP {response.status_code}."
-        raise UpstreamServiceError(msg)
+        raise UpstreamServiceError(msg, code=ROUTING_UNAVAILABLE)
 
     try:
         return response.json()
     except ValueError:
         msg = "Invalid JSON from truck routing provider."
-        raise UpstreamServiceError(msg) from None
+        raise UpstreamServiceError(msg, code=ROUTING_UNAVAILABLE) from None
 
 
 def _extract_points_from_legs(legs: Sequence[object]) -> tuple[LatLon, ...]:
@@ -270,16 +272,16 @@ def _parse_candidates(payload: object) -> list[_ParsedCandidate]:
     """Validate TomTom calculateRoute JSON payload and parse all returned routes."""
     if not isinstance(payload, dict):
         msg = "Unexpected response structure from truck routing provider."
-        raise UpstreamServiceError(msg)
+        raise UpstreamServiceError(msg, code=ROUTING_UNAVAILABLE)
     raw_routes = payload.get("routes")
     if not isinstance(raw_routes, list) or not raw_routes:
         msg = "No truck routes returned by routing provider."
-        raise UpstreamServiceError(msg)
+        raise UpstreamServiceError(msg, code=NO_ROUTE_FOUND)
 
     candidates = [cand for item in raw_routes if (cand := _parse_candidate(item)) is not None]
     if not candidates:
-        msg = "Routing provider returned unusable truck geometry."
-        raise UpstreamServiceError(msg)
+        msg = "The routing provider could not build a usable truck route between these locations."
+        raise UpstreamServiceError(msg, code=NO_ROUTE_FOUND)
     return candidates
 
 

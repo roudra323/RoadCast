@@ -72,7 +72,7 @@ RoadCast/
 │   │   │   ├── views.py             # Thin DRF APIViews: GeocodeView, AnalyzeRouteView, HealthView
 │   │   │   ├── serializers.py       # Strict DRF request/response serializers
 │   │   │   ├── throttles.py         # Scoped rate-limit constants (analyze: 10/min, geocode: 60/min)
-│   │   │   └── exceptions.py        # Consistent DRF 400/429/502/504 error payloads
+│   │   │   └── exceptions.py        # Consistent JSON error envelope + specific error codes (§6)
 │   │   ├── services/
 │   │   │   ├── tomtom.py            # TomTom Search v2 + Routing v1 (truck mode) + route cache & fallback
 │   │   │   ├── geospatial.py        # Scaled Haversine, interpolation, HOS, 1D midpoints, RDP simplify
@@ -398,6 +398,23 @@ When `?debug=1` is passed, the response includes an additional `"debug"` object 
 ### `GET /api/health`
 
 Lightweight liveness/readiness endpoint returning `{"status": "ok"}` for Azure Container Apps probes.
+
+### Error Responses
+
+Every failure returns the same JSON envelope, `{"error": {"code": str, "message": str, "details": object | null}}`. `message` is a readable sentence that is safe to show to the user; it never contains provider keys or stack traces. The frontend picks a title and hint from `code`.
+
+| HTTP | `code` | When |
+| --- | --- | --- |
+| 400 | `validation_error` | Request schema or bounds failed. `message` names the first invalid field (e.g. `Destination latitude: …`); `details` holds the full DRF field map. |
+| 400 | `invalid_departure` | Departure is in a DST gap, in the past beyond the 15-minute grace, or past the forecast window. |
+| 400 | `same_location` | Origin and destination are under 1 mile apart, rejected before any upstream call. |
+| 405 / 404 | `api_error` | Wrong method or unknown resource. |
+| 429 | `rate_limited` | RoadCast's own throttle; `details.retry_after_sec` is set and a `Retry-After` header is sent. |
+| 429 | `upstream_rate_limited` | TomTom or Open-Meteo returned `429` with no cached fallback. |
+| 502 | `no_route_found` | TomTom cannot build a truck-legal route between the points. |
+| 502 / 504 | `routing_unavailable`, `geocode_unavailable`, `weather_unavailable` | The named provider failed (502) or timed out (504). |
+| 502 | `provider_not_configured` | The server has no TomTom key configured. |
+| 500 | `internal_error` | Unexpected server bug; logged server-side, generic message to the client. |
 
 ---
 

@@ -6,10 +6,13 @@ from typing import Any, cast
 
 from rest_framework import serializers
 
-from routing.types import AnalyzeTripCommand, IntervalMiles, LocationInput
+from routing.api.exceptions import SameLocationError
+from routing.services.geospatial import haversine_miles
+from routing.types import AnalyzeTripCommand, IntervalMiles, LatLon, LocationInput
 
 MAX_CARGO_LOAD_WEIGHT_LB: int = 150_000
 VALID_INTERVAL_MILES: tuple[IntervalMiles, ...] = (10, 25, 50)
+MIN_TRIP_DISTANCE_MILES: float = 1.0
 
 
 class GeocodeQuerySerializer(serializers.Serializer[dict[str, object]]):
@@ -53,6 +56,22 @@ class AnalyzeRouteRequestSerializer(serializers.Serializer[dict[str, object]]):
     interval_miles = serializers.ChoiceField(choices=list(VALID_INTERVAL_MILES))
     apply_hos_breaks = serializers.BooleanField(default=False)
     demo_storm_mode = serializers.BooleanField(default=False)
+
+    def validate(self, attrs: dict[str, object]) -> dict[str, object]:
+        """Reject trips whose endpoints are effectively the same place (no route to analyze)."""
+        origin = cast("dict[str, float]", attrs["origin"])
+        destination = cast("dict[str, float]", attrs["destination"])
+        gap_miles = haversine_miles(
+            LatLon(origin["lat"], origin["lon"]),
+            LatLon(destination["lat"], destination["lon"]),
+        )
+        if gap_miles < MIN_TRIP_DISTANCE_MILES:
+            msg = (
+                "Origin and destination are the same place (under 1 mile apart). "
+                "Choose a different destination."
+            )
+            raise SameLocationError(msg)
+        return attrs
 
     def to_command(self, *, include_debug: bool) -> AnalyzeTripCommand:
         """Convert validated serializer data into an immutable AnalyzeTripCommand."""

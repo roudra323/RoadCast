@@ -2,12 +2,21 @@
 
 from __future__ import annotations
 
-from typing import Any
+import logging
+from typing import Any, Final
 
 from rest_framework import status
 from rest_framework.exceptions import Throttled, ValidationError
 from rest_framework.response import Response
 from rest_framework.views import exception_handler
+
+logger = logging.getLogger(__name__)
+
+GEOCODE_UNAVAILABLE: Final[str] = "geocode_unavailable"
+ROUTING_UNAVAILABLE: Final[str] = "routing_unavailable"
+WEATHER_UNAVAILABLE: Final[str] = "weather_unavailable"
+NO_ROUTE_FOUND: Final[str] = "no_route_found"
+PROVIDER_NOT_CONFIGURED: Final[str] = "provider_not_configured"
 
 
 class DomainError(Exception):
@@ -16,9 +25,11 @@ class DomainError(Exception):
     status_code: int = status.HTTP_400_BAD_REQUEST
     error_code: str = "domain_error"
 
-    def __init__(self, message: str) -> None:
+    def __init__(self, message: str, *, code: str | None = None) -> None:
         super().__init__(message)
         self.message = message
+        if code is not None:
+            self.error_code = code
 
 
 class InvalidDepartureError(DomainError):
@@ -26,6 +37,13 @@ class InvalidDepartureError(DomainError):
 
     status_code = status.HTTP_400_BAD_REQUEST
     error_code = "invalid_departure"
+
+
+class SameLocationError(DomainError):
+    """Raised when origin and destination are too close together to form a truck route."""
+
+    status_code = status.HTTP_400_BAD_REQUEST
+    error_code = "same_location"
 
 
 class UpstreamRateLimitError(DomainError):
@@ -72,14 +90,24 @@ def api_exception_handler(exc: Exception, context: dict[str, Any]) -> Response |
 
     response = exception_handler(exc, context)
     if response is None:
-        return None
+        logger.exception("Unhandled error in %s", context.get("view").__class__.__name__)
+        return Response(
+            {
+                "error": {
+                    "code": "internal_error",
+                    "message": "Something went wrong on the server. Please try again.",
+                    "details": None,
+                },
+            },
+            status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        )
 
     if isinstance(exc, ValidationError):
         return Response(
             {
                 "error": {
                     "code": "validation_error",
-                    "message": "Invalid request parameters.",
+                    "message": summarize_validation_errors(response.data),
                     "details": response.data,
                 },
             },
@@ -117,3 +145,46 @@ def api_exception_handler(exc: Exception, context: dict[str, Any]) -> Response |
         },
         status=response.status_code,
     )
+
+
+_FIELD_LABELS: Final[dict[str, str]] = {
+    "origin": "Origin",
+    "destination": "Destination",
+    "lat": "latitude",
+    "lon": "longitude",
+    "label": "name",
+    "departure_local": "Departure time",
+    "load_weight_lb": "Load weight",
+    "interval_miles": "Checkpoint interval",
+    "apply_hos_breaks": "HOS breaks",
+    "demo_storm_mode": "Demo storm mode",
+    "q": "Search text",
+    "non_field_errors": "Request",
+}
+
+
+def _first_error(data: object, path: tuple[str, ...]) -> tuple[tuple[str, ...], str] | None:
+    """Depth-first search for the first DRF error string and the field path leading to it."""
+    if isinstance(data, str):
+        return path, data
+    if isinstance(data, list):
+        for item in data:
+            found = _first_error(item, path)
+            if found is not None:
+                return found
+    if isinstance(data, dict):
+        for key, value in data.items():
+            found = _first_error(value, (*path, str(key)))
+            if found is not None:
+                return found
+    return None
+
+
+def summarize_validation_errors(data: object) -> str:
+    """Turn DRF error details into one readable sentence naming the first invalid field."""
+    found = _first_error(data, ())
+    if found is None:
+        return "Invalid request parameters."
+    path, message = found
+    field = " ".join(_FIELD_LABELS.get(part, part) for part in path)
+    return f"{field}: {message}" if field else message
