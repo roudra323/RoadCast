@@ -6,6 +6,12 @@ description: Core engineering standards, domain invariants, and verification gat
 
 These rules apply across the entire repository (`frontend/`, `backend/`, and infrastructure). Prioritization follows the project rubric: **correctness & domain accuracy (40%)**, **UI/WebGL smoothness & performance (40%)**, **code quality (15%)**, and **documentation clarity (5%)**.
 
+## 0. Mandatory User-Permission Gate (Architecture & Settings)
+
+- **Architecture & Spec Lock (`ARCHITECTURE.md`):** Never change architectural decisions, algorithm parameters (such as route counts, grid steps, thresholds, or timeouts), REST API contracts, or provider choices in `ARCHITECTURE.md` without first explaining the change + tradeoff and receiving explicit user permission.
+- **Settings, Dependencies & Toolchain Lock:** Never modify configuration, environment templates, dependencies, or compiler/linter rules (`backend/config/settings.py`, `backend/.env.example`, `backend/pyproject.toml`, `backend/Dockerfile`, `frontend/package.json`, `frontend/tsconfig*.json`, `frontend/.oxlintrc.json`, `frontend/.prettierrc`, `frontend/vite.config.ts`, `docker-compose.yml`, `.vscode/settings.json`, or `AGENTS.md` / `.agents/rules/*`)—including timeouts, cache TTLs, throttle rates, or third-party API flags—without asking the user and receiving explicit approval first.
+- **Stop-and-Ask Rule:** Whenever implementing a feature reveals a reason to adjust a setting, dependency, or architectural parameter, stop, present the exact proposed diff and why, and wait for user confirmation before making the edit.
+
 ## 1. General Software Engineering Standards
 
 - **Clarity & Correctness Over Cleverness**: Favor small, pure, single-responsibility functions (aim for `< 50` lines per function and `< 250` lines per module). Avoid premature abstractions, deep inheritance hierarchies, and hidden side effects.
@@ -14,13 +20,13 @@ These rules apply across the entire repository (`frontend/`, `backend/`, and inf
   - Weight: `load_weight_lb`, `gross_weight_kg`, `tare_weight_lb`
   - Time: `elapsed_sec`, `travel_time_sec`, `departure_local`, `departure_utc`, `eta_utc`, `base_utc`
   - Weather: `wind_mph`, `wind_gusts_mph`, `rain_in_hr`, `snow_in_hr`
-- **Strict Boundary Validation**: Treat every external boundary (user form inputs, URL query params, Azure Maps payloads, Open-Meteo payloads) as untrusted. Validate schemas, units, and numeric bounds immediately at ingress before passing typed objects into domain logic.
+- **Strict Boundary Validation**: Treat every external boundary (user form inputs, URL query params, TomTom payloads, Open-Meteo payloads) as untrusted. Validate schemas, units, and numeric bounds immediately at ingress before passing typed objects into domain logic.
 - **Immutability by Default**: Prefer immutable data structures (`frozen=True` dataclasses in Python, `readonly` / `as const` in TypeScript). Never mutate cached objects in place.
 - **Explicit Error Handling**:
   - Never use bare `except:` / silent `catch {}` blocks.
   - Fail closed on corrupted or unexpected upstream units/schemas, and degrade gracefully (using documented stale-cache fallback or `forecast_available: false`) on transient network timeouts or HTTP `429` rate limits.
 - **Security & Secret Isolation**:
-  - Never expose `AZURE_MAPS_SUBSCRIPTION_KEY`, `DJANGO_SECRET_KEY`, or internal credentials in frontend `VITE_*` variables, client bundles, logs, error responses, or git history.
+  - Never expose `TOMTOM_API_KEY`, `DJANGO_SECRET_KEY`, or internal credentials in frontend `VITE_*` variables, client bundles, logs, error responses, or git history.
   - Never use wildcard CORS (`*`) in production settings.
 
 ## 2. Non-Negotiable Architecture & Domain Invariants

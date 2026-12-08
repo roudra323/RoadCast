@@ -9,6 +9,9 @@ Root engineering invariants live in `AGENTS.md` at the repository root, with sta
 
 ## Mandatory Execution & Toolchain Rules
 
+0. **Explicit User Permission Gate (Architecture, Settings & Configs)**:
+   - **Never** modify `ARCHITECTURE.md` decisions/parameters (route counts, grid steps, thresholds, timeouts, REST contracts, or providers) or project settings/configs/dependencies (`backend/config/settings.py`, `backend/.env.example`, `backend/pyproject.toml`, `backend/Dockerfile`, `frontend/package.json`, `frontend/tsconfig*.json`, `frontend/.oxlintrc.json`, `frontend/.prettierrc`, `frontend/vite.config.ts`, `docker-compose.yml`, `.vscode/settings.json`, `AGENTS.md`, `.agents/rules/*`) without first explaining the proposed change + tradeoff and getting explicit user permission.
+   - If a feature or bug reveals a need to adjust a setting, dependency, or architectural parameter, **stop, propose the exact change and reason, and wait for confirmation** before editing.
 1. **Python / Backend (`backend/`)**:
    - Always use **`uv`** (`uv add`, `uv sync`, `uv run`). Never invoke global `python`, `pip`, `poetry`, or `pipenv`.
    - Enforce `mypy --strict` and `ruff` (`uv run ruff check . && uv run ruff format --check . && uv run mypy . && uv run pytest`) before completing any backend task.

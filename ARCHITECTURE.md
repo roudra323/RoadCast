@@ -19,10 +19,10 @@ This document specifies the full-stack architecture for a **Weather-Aware Truck 
 | **Frontend SPA** | Vite, React, TypeScript, **Material UI (MUI)**, MapLibre GL JS (`react-map-gl`) | **Azure Static Web Apps** (Free plan) | Responsive trip workbench, MUI design system, WebGL 3-route map, checkpoint popups, 0–48h heatmap slider & moving truck marker |
 | **Frontend Data & Forms** | **React Hook Form**, **Zod**, **TanStack Query (v5)**, **Axios** | Client runtime | Form state and schema validation, three-layer `schema` -> `api` -> `hook` data layer, request cancellation, `keepPreviousData` transitions |
 | **Frontend Tooling** | **Oxlint**, **Prettier**, Vitest | Dev / CI | Fast static linting, consistent formatting, and frontend unit tests |
-| **Backend API** | Python 3.12+, Django, **Django REST Framework (DRF)**, Gunicorn (`gthread`) | **Azure Container Apps** (Consumption plan, `maxReplicas: 1`, Docker) | API key isolation, strict serializer validation, DRF rate throttling, Azure Maps orchestration, polyline/ETA math, offline timezones, weather batching, risk ranking |
+| **Backend API** | Python 3.12+, Django, **Django REST Framework (DRF)**, Gunicorn (`gthread`) | **Azure Container Apps** (Consumption plan, `maxReplicas: 1`, Docker) | API key isolation, strict serializer validation, DRF rate throttling, TomTom orchestration, polyline/ETA math, offline timezones, weather batching, risk ranking |
 | **Backend Tooling** | **`uv`**, **Ruff**, **Mypy (`--strict`)**, **Pytest** | Dev / CI / Docker | Deterministic lockfile builds (`uv.lock`), strict static typing (`django-stubs` + `drf-stubs`), fast linting/formatting, and unit tests |
 | **Caching Layer** | Environment-switched: **`django-redis`** (when `REDIS_URL` is set) or **`LocMemCache`** (`MAX_ENTRIES: 20000`) | Local `redis:7-alpine` via Docker Compose; single-process memory on Azure | Unified $0.1^\circ$ weather cell cache (with stale fallback), rolling Open-Meteo quota guard, and server-side route/geocode caching |
-| **Routing & Geocoding** | **Azure Maps** Route Directions (`api-version=2025-01-01`) & Search/Geocode *(HERE Routing v8 as backup adapter)* | Azure Maps (Gen2 S0 under Azure subscription) | Address lookup/autocomplete and up to 3 distinct truck-legal routes with GeoJSON geometry, itinerary steps, and vehicle weight constraints |
+| **Routing & Geocoding** | **TomTom Routing API v1** (`calculateRoute`, `travelMode=truck`, `vehicleCommercial=true`, `vehicleWeight`, `maxAlternatives=2`, `instructionsType=text`) & **TomTom Search API v2** (`search/2/search`) | TomTom Developer Free Tier (2,500 req/day, no region locks) | Address lookup/autocomplete and up to 3 distinct truck-legal routes with polyline geometry, turn-by-turn `pointIndex` instructions, and vehicle weight constraints |
 | **Weather Forecasts** | **Open-Meteo** Forecast API | Open-Meteo (non-commercial free tier) | Multi-coordinate batched hourly wind, gusts, rain, showers, and snowfall forecasts in imperial units and UTC |
 | **Offline Timezones** | `timezonefinder` + Python stdlib `zoneinfo` + `tzdata` | Bundled inside Django container | Offline `(lat, lon)` to IANA timezone resolution for origin, destination, and every checkpoint |
 | **Map Basemap** | OpenFreeMap or Carto free vector tiles | Public vector tile CDN | Road-network basemap rendered in WebGL without client-side map tile billing |
@@ -33,10 +33,10 @@ This document specifies the full-stack architecture for a **Weather-Aware Truck 
 
 Every trip search runs through a deterministic 8-stage pipeline:
 
-1. **Origin & Destination Autocomplete (`GET /api/geocode`):** Typing into MUI `Autocomplete` updates a debounced query string consumed by `useGeocodeQuery`. Axios forwards TanStack Query's `AbortSignal` to cancel stale requests. Django proxies Azure Maps geocoding, caches results, and attaches each match's offline-resolved IANA timezone (for example, `America/Los_Angeles`). React formats the origin timezone chip (`PST` vs. `PDT`) using the **currently selected departure date**, not today's date.
+1. **Origin & Destination Autocomplete (`GET /api/geocode`):** Typing into MUI `Autocomplete` updates a debounced query string consumed by `useGeocodeQuery`. Axios forwards TanStack Query's `AbortSignal` to cancel stale requests. Django proxies TomTom Search API v2 (`search/2/search`), caches results, and attaches each match's offline-resolved IANA timezone (for example, `America/Los_Angeles`). React formats the origin timezone chip (`PST` vs. `PDT`) using the **currently selected departure date**, not today's date.
 2. **Validated Form Submission (`POST /api/routes/analyze`):** React Hook Form validates inputs against a Zod schema (`origin`, `destination`, `departure_local`, `load_weight_lb`, `interval_miles`, `apply_hos_breaks`, `demo_storm_mode`) before updating the submitted trip state consumed by `useRouteAnalysisQuery` (configured with `placeholderData: keepPreviousData` so existing map results stay visible while new results load). Crucially, `departure_local` is sent as a **raw, timezone-naive string** (`"2026-12-08T08:00"`), intentionally ignoring the user's browser timezone.
 3. **Origin-Anchored UTC Conversion & Departure Validation:** DRF applies rate throttling and validates the payload via `AnalyzeRouteRequestSerializer`. Django resolves `origin_tz` via `timezonefinder`, checks for DST gaps/ambiguous folds, converts `departure_local` into `departure_utc`, and rejects departures earlier than `now_utc - 15 min` or beyond the forecast horizon.
-4. **Server-Cached Truck Route Retrieval (Azure Maps):** Django checks its server-side route cache (keyed by quantized origin/destination, departure hour, and **exact gross weight in kg**). On a cache miss, it sends a `POST` request to Azure Maps Route Directions (`2025-01-01`) with `travelMode: "truck"`, `maxRouteCount: 4`, `departAt: max(departure_utc, now_utc)`, and `vehicleSpec.weight` in kilograms. If fewer than 3 distinct routes return, a bounded via-waypoint detour fallback attempts up to 1–2 real highway alternatives before falling back to a structured `route_notice`.
+4. **Server-Cached Truck Route Retrieval (TomTom Routing v1):** Django checks its server-side route cache (keyed by quantized origin/destination, departure hour, and **exact gross weight in kg**). On a cache miss, it calls TomTom `calculateRoute` with `travelMode=truck`, `vehicleCommercial=true`, `maxAlternatives=2`, `departAt=max(departure_utc, now_utc)`, `instructionsType=text`, and `vehicleWeight` in kilograms. If fewer than 3 distinct routes return, a bounded via-waypoint detour fallback attempts up to 1–2 real highway alternatives before falling back to a structured `route_notice`.
 5. **Scaled Polyline Interpolation, Display Simplification, Step ETAs, HOS & Timezones:** For each route, Django computes checkpoints on the **full-detail** `routePath` (scaling step Haversine edges to Azure step distances, interpolating `(lat, lon)` at every $10$, $25$, or $50$ mile mark, computing step-proportional `elapsed_sec` plus optional FMCSA HOS breaks, partitioning mileage via 1D midpoints, and tagging `local_tz`). After checkpoint extraction, Django simplifies the display geometry via pure-Python Douglas-Peucker ($0.0005^\circ$ tolerance) and rounds coordinates to 5 decimal places.
 6. **Unified $0.1^\circ$ Spatial Weather Fetch & Quota Guard:**
    * Checkpoints snap to $0.1^\circ$ cells, and the corridor heatmap grid places ~80–110 points strictly on $0.1^\circ$ multiples (adaptive $0.2^\circ$–$0.5^\circ$ spacing) so overlapping highway cells share identical cache keys.
@@ -74,7 +74,7 @@ RoadCast/
 │   │   │   ├── throttles.py         # Scoped rate-limit constants (analyze: 10/min, geocode: 60/min)
 │   │   │   └── exceptions.py        # Consistent DRF 400/429/502/504 error payloads
 │   │   ├── services/
-│   │   │   ├── azure_maps.py        # Azure Maps Geocode + Route Directions (2025-01-01) + fallback
+│   │   │   ├── tomtom.py            # TomTom Search v2 + Routing v1 (truck mode) + route cache & fallback
 │   │   │   ├── geospatial.py        # Scaled Haversine, interpolation, HOS, 1D midpoints, RDP simplify
 │   │   │   ├── timezones.py         # Singleton TimezoneFinder + ZoneInfo DST-safe UTC helpers
 │   │   │   ├── weather.py           # 0.1-deg cell cache, unit check, stale fallback, quota guard
@@ -96,10 +96,10 @@ RoadCast/
 
 ### Concurrency, Compression, Throttling & Dual-Mode Cache (`settings.py`)
 
-* **Gunicorn Single-Process Threading (`Dockerfile`):** Run `gunicorn config.wsgi:application --workers 1 --worker-class gthread --threads 4 --timeout 60` paired with Azure Container Apps **`maxReplicas: 1`**. This keeps I/O-bound Azure Maps and Open-Meteo requests concurrent across 4 threads on a `0.25 vCPU` / `0.5 GiB` container while keeping `LocMemCache` and the `threading.Lock`-protected quota counter coherent inside a single process.
+* **Gunicorn Single-Process Threading (`Dockerfile`):** Run `gunicorn config.wsgi:application --workers 1 --worker-class gthread --threads 4 --timeout 60` paired with Azure Container Apps **`maxReplicas: 1`**. This keeps I/O-bound TomTom and Open-Meteo requests concurrent across 4 threads on a `0.25 vCPU` / `0.5 GiB` container while keeping `LocMemCache` and the `threading.Lock`-protected quota counter coherent inside a single process.
 * **Parallel Weather Batches:** Use `concurrent.futures.ThreadPoolExecutor(max_workers=4)` inside `weather.py` to dispatch chunked Open-Meteo HTTP calls concurrently.
 * **Response Compression:** Enable `django.middleware.gzip.GZipMiddleware` near the top of `MIDDLEWARE` to compress simplified route GeoJSON and 49-hour heatmap payloads before transmission.
-* **Public Endpoint Rate Limiting:** Configure DRF `ScopedRateThrottle` (`"analyze": "10/min"`, `"geocode": "60/min"`) to protect both Azure Maps and Open-Meteo quotas on the public hosted URL while leaving normal autocomplete typing unaffected.
+* **Public Endpoint Rate Limiting:** Configure DRF `ScopedRateThrottle` (`"analyze": "10/min"`, `"geocode": "60/min"`) to protect both TomTom and Open-Meteo quotas on the public hosted URL while leaving normal autocomplete typing unaffected.
 * **Environment-Switched Cache (`MAX_ENTRIES` Fix):** Django's default `MAX_ENTRIES` is only `300`, which would evict cached weather cells by the second search. Raise `MAX_ENTRIES` to `20000` (each cell is roughly ~10 KB, so even 5,000 cached cells stay around ~50 MB):
 
 ```python
@@ -139,20 +139,17 @@ else:
 
 ## 5. Core Algorithms & Subsystem Specifications
 
-### 5.1 Truck Routing, Alternatives & Detour Fallback (`azure_maps.py`)
+### 5.1 Truck Routing, Alternatives & Detour Fallback (`tomtom.py`)
 
-* **Day-1 Verification Prerequisite:** Before building downstream modules, run a live `curl` test against Azure Maps `POST /route/directions?api-version=2025-01-01` for a long-haul corridor (such as Los Angeles -> Denver) with `"travelMode": "truck"`, `"maxRouteCount": 4`, and `"routeOutputOptions": ["routePath", "itinerary"]` to confirm two things:
-  1. Multi-route alternative count returned under `"travelMode": "truck"`.
-  2. How `itinerary` turn-by-turn steps link to coordinate indices on `routePath` (if step-to-vertex indices are not directly exposed in `2025-01-01`, fall back cleanly to per-leg average speed or nearest-point step snapping in `geospatial.py`).
-  Keep **HERE Routing v8** (`transportMode=truck`, `alternatives=2`) as a documented adapter backup if Azure Maps truck alternatives prove limited.
+* **Day-1 Verification Summary:** Verified live against TomTom `GET /routing/1/calculateRoute/.../json` (`LA -> Denver`, `travelMode=truck`, `vehicleCommercial=true`, `vehicleWeight=34927`, `maxAlternatives=2`, `instructionsType=text`), confirming 3 distinct truck-legal highway corridors and direct `pointIndex`, `routeOffsetInMeters`, `travelTimeInSeconds`, and `roadNumbers` step alignment.
 * **Primary Request:**
-  * `"travelMode": "truck"`, `"maxRouteCount": 4` (spec supports 1–6 for driving and truck modes), `"routeOutputOptions": ["routePath", "itinerary"]`, `"departAt": max(departure_utc, now_utc)` in UTC RFC 3339 (clamping inside the 15-minute grace window because Azure Maps rejects past timestamps, while preserving the user's `departure_utc` for checkpoint/weather math), and `"vehicleSpec": { "weight": <integer_kg> }`.
-  * **Gross Weight Conversion:** Azure Maps expects gross vehicle weight in kilograms ($0$ to $1{,}000{,}000$). Add a documented standard tractor-trailer tare weight constant ($35{,}000\text{ lb} + \text{load\_weight\_lb}$, converted via $\times 0.453592$ and rounded to an integer) and document the constant in `README.md`.
-* **Server-Side Route Cache (Exact Weight Key):** Cache normalized Azure Maps route responses for 30 minutes keyed by `(round(origin_lat, 3), round(origin_lon, 3), round(dest_lat, 3), round(dest_lon, 3), depart_hour_utc, gross_weight_kg)`. Keying on **exact `gross_weight_kg`** prevents unsafely serving a lighter-truck route across a weight-restricted bridge to a heavier load, while still hitting cache on repeated searches and `10 / 25 / 50 mi` interval changes.
-* **Stable Route Identifiers:** Assign alphabetical route IDs (`route-a`, `route-b`, `route-c`) paired with primary highway labels (for example, `"Route A (via I-15 N & I-70 E)"`) so route IDs never collide numerically with rank numbers (`#1`, `#2`, `#3`).
+  * `travelMode=truck`, `vehicleCommercial=true`, `maxAlternatives=2` (up to 3 total corridors), `instructionsType=text`, `departAt=max(departure_utc, now_utc)` in UTC RFC 3339 (clamping inside the 15-minute grace window because routing providers reject past timestamps, while preserving `departure_utc` for checkpoint/weather math), and `vehicleWeight=<integer_kg>`.
+  * **Gross Weight Conversion:** TomTom `vehicleWeight` expects gross vehicle weight in kilograms. Add a documented standard tractor-trailer tare weight constant ($35{,}000\text{ lb} + \text{load\_weight\_lb}$, converted via $\times 0.453592$ and rounded to an integer) and document the constant in `README.md`.
+* **Server-Side Route Cache (Exact Weight Key):** Cache normalized TomTom route responses for 30 minutes keyed by `(round(origin_lat, 3), round(origin_lon, 3), round(dest_lat, 3), round(dest_lon, 3), depart_hour_utc, gross_weight_kg)`. Keying on **exact `gross_weight_kg`** prevents unsafely serving a lighter-truck route across a weight-restricted bridge to a heavier load, while still hitting cache on repeated searches and `10 / 25 / 50 mi` interval changes.
+* **Stable Route Identifiers:** Assign alphabetical route IDs (`route-a`, `route-b`, `route-c`) paired with primary highway labels derived from `roadNumbers` (for example, `"Route A (via I-15 N & I-70 E)"`) so route IDs never collide numerically with rank numbers (`#1`, `#2`, `#3`).
 * **Bounded Via-Waypoint Detour Fallback (Only If `len(routes) < 3`):**
-  1. Compute the midpoint between origin and destination and offset it perpendicularly (roughly 15%–20% of straight-line trip distance, preferring the side away from Route B if Route B exists) as a `viaWaypoint` (`pointType: "viaWaypoint"`).
-  2. Cap fallback attempts at **1–2 requests max** to bound latency and Azure Maps transactions.
+  1. Compute the midpoint between origin and destination and offset it perpendicularly (roughly 15%–20% of straight-line trip distance, preferring the side away from Route B if Route B exists) as a via-waypoint in TomTom's colon-separated coordinate path.
+  2. Cap fallback attempts at **1–2 requests max** to bound latency and TomTom daily transactions.
   3. Accept a candidate only if its duration is at most $1.35\times$ the fastest route's duration and its spatial overlap with existing routes is below $70\%$. Label accepted detour routes clearly (`is_detour_fallback: true`, e.g., `"Route C (Alternative via I-40 E)"`).
   4. If fewer than 3 viable corridors still exist (such as mountain passes or coastal peninsulas), return the genuine routes found and set `meta.route_notice` so the UI displays an informational MUI `Alert`.
 
@@ -182,7 +179,7 @@ All backend calculations execute strictly in UTC; the UI anchors displayed clock
 1. **Step-Normalized Haversine Scaling (Full-Detail Polyline):**
    Summed Haversine vertex lengths typically drift by $0.5\%$–$2\%$ from routing API road distances. For each itinerary step with reported length $D_{\text{step}}$ (miles) and duration $T_{\text{step}}$ (seconds), compute raw Haversine edge lengths $\Delta d_i^{\text{raw}}$ across its polyline vertices and scale them proportionally so the step sums to $D_{\text{step}}$:
    $$\Delta d_i = \Delta d_i^{\text{raw}} \times \frac{D_{\text{step}}}{\sum_j \Delta d_j^{\text{raw}}}, \qquad \Delta t_i = T_{\text{step}} \times \frac{\Delta d_i}{D_{\text{step}}}$$
-   This keeps checkpoint mile markers aligned with the route card's total distance while preserving highway vs. urban speed differences. *(If Azure Maps `2025-01-01` does not directly link steps to `routePath` indices during the Day-1 check, apply the same scaling at the leg level.)*
+   This keeps checkpoint mile markers aligned with the route card's total distance while preserving highway vs. urban speed differences using TomTom `pointIndex` and `travelTimeInSeconds` step boundaries.
 2. **Exact Interval Sampling:**
    Advance a distance cursor $D_{\text{target}} \in \{0, S, 2S, \dots\}$ for $S \in \{10, 25, 50\}$ miles. When cumulative distance crosses $D_{\text{target}}$ on edge $(p_i, p_{i+1})$, interpolate:
    $$f = \frac{D_{\text{target}} - d_{\text{prev}}}{\Delta d_i}, \quad \text{lat} = \text{lat}_i + f(\text{lat}_{i+1} - \text{lat}_i), \quad \text{lon} = \text{lon}_i + f(\text{lon}_{i+1} - \text{lon}_i), \quad t_{\text{drive}} = t_{\text{prev}} + f \cdot \Delta t_i$$
@@ -283,7 +280,7 @@ Compare `ranked_routes[0]` against `ranked_routes[1]` across Priorities #0–#4 
 
 ### `GET /api/geocode?q=<query>` *(throttled at `60/min`)*
 
-Proxies Azure Maps geocoding (cached server-side) and attaches offline IANA timezones.
+Proxies TomTom Search API v2 geocoding (cached server-side) and attaches offline IANA timezones.
 
 ```json
 {
@@ -396,7 +393,7 @@ Proxies Azure Maps geocoding (cached server-side) and attaches offline IANA time
 }
 ```
 
-When `?debug=1` is passed, the response includes an additional `"debug"` object (`cache_backend`, `azure_route_cache_hit`, `open_meteo_locations`, `weather_cache_hits`, `weather_cache_misses`, `stale_cells_served`) so caching behavior can be verified directly during development and Loom demos without cluttering normal payloads.
+When `?debug=1` is passed, the response includes an additional `"debug"` object (`cache_backend`, `route_cache_hit`, `open_meteo_locations`, `weather_cache_hits`, `weather_cache_misses`, `stale_cells_served`) so caching behavior can be verified directly during development and Loom demos without cluttering normal payloads.
 
 ### `GET /api/health`
 
@@ -533,15 +530,15 @@ Designed to demonstrate Docker + Redis locally while keeping live Azure hosting 
 
 | Azure Resource | Configuration | Estimated Cost | Operational Role |
 | :--- | :--- | :--- | :--- |
-| **Azure Static Web Apps** | Free tier, GitHub Actions CI/CD (`frontend/`) | **\$0/mo** | Global CDN, automatic TLS, Vite SPA hosting |
-| **Azure Container Apps** | Consumption plan (`0.25 vCPU`, `0.5 GiB` RAM, **`maxReplicas: 1`**), `ghcr.io` or Student ACR | **~\$4–\$6/mo** at `minReplicas: 1` during active review; **\$0/mo** at `minReplicas: 0` afterward | Keeps Django warm and single-process `LocMemCache` + quota counter coherent; scales to zero for portfolio upkeep |
-| **Azure Maps** | Gen2 (S0 Standard pay-as-you-go under Student subscription) | **\$0/mo** within free monthly allowance (1,000 routing + 5,000 search calls), light usage billing above that | Server-side truck routing and geocoding |
+| **Frontend SPA** | Vite, React, TypeScript, **Material UI (MUI)**, MapLibre GL JS (`react-map-gl`) | **Vercel / Cloudflare Pages** (Free tier, or Nginx ACA) | Global CDN, automatic TLS, Vite SPA hosting without student-subscription Static Web Apps region locks |
+| **Azure Container Apps** | Consumption plan (`0.25 vCPU`, `0.5 GiB` RAM, **`maxReplicas: 1`**) in student-allowed region (`Central India` / `Korea Central` / `UAE North`) | **~\$4–\$6/mo** at `minReplicas: 1` during active review; **\$0/mo** at `minReplicas: 0` afterward | Keeps Django warm and single-process `LocMemCache` + quota counter coherent; scales to zero for portfolio upkeep |
+| **TomTom Maps APIs** | Developer Free Tier (`Routing v1` + `Search v2`) | **\$0/mo** within free daily allowance (2,500 non-tile calls/day, no region restrictions) | Server-side truck routing and geocoding |
 
 ### Security & Operational Guardrails
 
-1. **Strict Secret Isolation:** Store `AZURE_MAPS_SUBSCRIPTION_KEY` and `DJANGO_SECRET_KEY` exclusively in Azure Container Apps secrets—outside frontend `VITE_*` variables.
-2. **CORS, Throttling & Input Bounds:** Restrict `CORS_ALLOWED_ORIGINS` to the deployed Static Web App URL and localhost; enforce strict coordinate, weight, departure-window, and interval bounds inside DRF serializers alongside `ScopedRateThrottle`.
-3. **Student Region Flexibility:** If a high-demand region enforces student subscription capacity restrictions, deploy Container Apps and Azure Maps together in an allowed region (such as West US 2, Central US, or Canada Central).
+1. **Strict Secret Isolation:** Store `TOMTOM_API_KEY` and `DJANGO_SECRET_KEY` exclusively in Azure Container Apps secrets—outside frontend `VITE_*` variables.
+2. **CORS, Throttling & Input Bounds:** Restrict `CORS_ALLOWED_ORIGINS` to the deployed SPA domain and localhost; enforce strict coordinate, weight, departure-window, and interval bounds inside DRF serializers alongside `ScopedRateThrottle`.
+3. **Student Region Flexibility:** Azure for Students restricts resource creation to account-specific regions (`centralindia`, `koreacentral`, `uaenorth`, etc.), which excludes Azure Maps and Azure Static Web Apps; deploying Django to Azure Container Apps in an allowed region paired with TomTom APIs (no region locks) keeps hosting reliable and cost-free.
 
 ---
 
@@ -577,7 +574,7 @@ Include these notes in the repository `README.md`:
 1. **`No Travel` Priority #0:** Added above `Severe` miles in route ranking so a route containing `No Travel` segments cannot outrank a route clear of `No Travel` hazards.
 2. **Conservative Threshold Boundaries & Interval Sensitivity:** Overlapping table boundaries escalate to the higher risk tier for safety. Route ranking follows the exact lexicographic order specified; note that coarse `50 mi` sampling weights single-checkpoint hazards more heavily than `10 mi` sampling.
 3. **Wind Classification & Precipitation Definitions:** Wind risk classifies on sustained `wind_speed_10m` (with `wind_gusts_10m` surfaced in popups for trailer-stability awareness). Rain classifies on `rain + showers` to include convective storms, using preceding-hour ceiling alignment.
-4. **Gross Weight vs. Cargo Load Weight:** Azure Maps `vehicleSpec.weight` models gross vehicle weight for road/bridge restrictions; the tare-weight offset added to entered cargo weight is documented in backend configuration.
+4. **Gross Weight vs. Cargo Load Weight:** TomTom `vehicleWeight` models gross vehicle weight for road/bridge restrictions; the tare-weight offset added to entered cargo weight is documented in backend configuration.
 5. **Optional FMCSA HOS Breaks:** Disabled by default to match literal route travel-time expectations, with an opt-in toggle modeling 8h/30m and 11h/10h solo-driver breaks for realistic long-haul weather arrival timing.
 6. **Non-Commercial Weather Tier:** Open-Meteo's free tier is non-commercial and suitable for a personal assessment/portfolio demo; production deployment would require Open-Meteo API Standard or a commercial weather provider.
-7. **Single-Replica Caching & Cross-Border Customs:** Local Docker Compose runs Redis while Azure Container Apps runs a single replica (`maxReplicas: 1`, `LocMemCache` with `MAX_ENTRIES: 20000`) to keep caching and quota tracking coherent without managed Redis spend. Azure Maps routes across land borders but does not model commercial customs wait times.
+7. **Single-Replica Caching & Cross-Border Customs:** Local Docker Compose runs Redis while Azure Container Apps runs a single replica (`maxReplicas: 1`, `LocMemCache` with `MAX_ENTRIES: 20000`) to keep caching and quota tracking coherent without managed Redis spend. TomTom routes across land borders but does not model commercial customs wait times.

@@ -24,7 +24,7 @@ These rules govern all code inside `backend/`.
 - **100% Static Type Coverage (`mypy --strict`)**:
   - Every function, method, helper, and class attribute must carry explicit type annotations, including `-> None` where applicable.
   - Use modern Python 3.12 typing syntax (`list[Checkpoint]`, `dict[str, float]`, `int | None`, PEP 695 `type` aliases). Do not import legacy `List`, `Dict`, `Optional`, or `Union` from `typing`.
-  - Avoid `Any`. At untrusted JSON boundaries (Azure Maps, Open-Meteo), validate and immediately parse payloads into typed, immutable `@dataclass(frozen=True, slots=True)` or `TypedDict` structures—never pass raw `dict[str, Any]` across internal service functions.
+  - Avoid `Any`. At untrusted JSON boundaries (TomTom, Open-Meteo), validate and immediately parse payloads into typed, immutable `@dataclass(frozen=True, slots=True)` or `TypedDict` structures—never pass raw `dict[str, Any]` across internal service functions.
 - **Ruff Linting & Formatting**:
   - Enforce `ruff` formatting and strict lint rules including timezone safety (`DTZ`), bugbear (`B`), security (`S`), simplifications (`SIM`), comprehensions (`C4`), performance (`PERF`), and pytest style (`PT`).
   - Never suppress lint or mypy errors with blanket `# noqa` or `# type: ignore` without specifying the exact error code (`# type: ignore[misc]`) and a brief inline reason.
@@ -50,10 +50,10 @@ These rules govern all code inside `backend/`.
 
 ## 4. External APIs, Concurrency & Cache Safety
 
-- **Outbound HTTP (`azure_maps.py`, `weather.py`)**:
+- **Outbound HTTP (`tomtom.py`, `weather.py`)**:
   - Use `httpx` with explicit connect and read timeouts on every call—unbounded network calls are forbidden.
-  - Clamp outbound Azure Maps `departAt` to `max(departure_utc, now_utc)` within the 15-minute grace window while retaining `departure_utc` for trip math.
-  - Key the server-side Azure route cache on **exact `gross_weight_kg`** (never round down weight across bridge restrictions) and assign stable alphabetical IDs (`route-a`, `route-b`, `route-c`).
+  - Clamp outbound TomTom `departAt` to `max(departure_utc, now_utc)` within the 15-minute grace window while retaining `departure_utc` for trip math.
+  - Key the server-side TomTom route cache on **exact `gross_weight_kg`** (never round down weight across bridge restrictions) and assign stable alphabetical IDs (`route-a`, `route-b`, `route-c`).
   - Assert Open-Meteo `hourly_units` (`"mp/h"` for wind, `"inch"` for `rain`, `showers`, and `snowfall`) on every response before caching or scoring.
 - **Thread Safety & Single-Replica Coherence**:
   - Production runs Gunicorn with `--workers 1 --worker-class gthread --threads 4` and `maxReplicas: 1` alongside `ThreadPoolExecutor(max_workers=4)` for Open-Meteo batching.
@@ -64,4 +64,4 @@ These rules govern all code inside `backend/`.
 ## 5. Testing Standards (`pytest`)
 
 - Use `pytest` fixtures and `@pytest.mark.parametrize` for exhaustive boundary testing (every wind/rain/snow threshold boundary, load-weight escalation precedence, DST spring-forward/fall-back transitions, mileage telescoping conservation, `rain + showers` ceiling-hour alignment, stale `429` fallback, and demo-storm cache isolation).
-- Tests must never hit live Azure Maps or Open-Meteo endpoints; mock external HTTP adapters cleanly at the client/service boundary.
+- Tests must never hit live TomTom or Open-Meteo endpoints; mock external HTTP adapters cleanly at the client/service boundary.
