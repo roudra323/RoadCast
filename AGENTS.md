@@ -1,0 +1,61 @@
+---
+description: Core engineering standards, domain invariants, and verification gates for RoadCast (Weather-Aware Truck Routing).
+---
+
+# RoadCast — Core Engineering & Architecture Rules
+
+These rules apply across the entire repository (`frontend/`, `backend/`, and infrastructure). Prioritization follows the project rubric: **correctness & domain accuracy (40%)**, **UI/WebGL smoothness & performance (40%)**, **code quality (15%)**, and **documentation clarity (5%)**.
+
+## 1. General Software Engineering Standards
+
+- **Clarity & Correctness Over Cleverness**: Favor small, pure, single-responsibility functions (aim for `< 50` lines per function and `< 250` lines per module). Avoid premature abstractions, deep inheritance hierarchies, and hidden side effects.
+- **Explicit Units in Identifiers**: Always encode physical units and timezones directly in variable, parameter, and field names:
+  - Distance: `distance_miles`, `interval_miles`, `segment_miles`
+  - Weight: `load_weight_lb`, `gross_weight_kg`, `tare_weight_lb`
+  - Time: `elapsed_sec`, `travel_time_sec`, `departure_local`, `departure_utc`, `eta_utc`, `base_utc`
+  - Weather: `wind_mph`, `wind_gusts_mph`, `rain_in_hr`, `snow_in_hr`
+- **Strict Boundary Validation**: Treat every external boundary (user form inputs, URL query params, Azure Maps payloads, Open-Meteo payloads) as untrusted. Validate schemas, units, and numeric bounds immediately at ingress before passing typed objects into domain logic.
+- **Immutability by Default**: Prefer immutable data structures (`frozen=True` dataclasses in Python, `readonly` / `as const` in TypeScript). Never mutate cached objects in place.
+- **Explicit Error Handling**:
+  - Never use bare `except:` / silent `catch {}` blocks.
+  - Fail closed on corrupted or unexpected upstream units/schemas, and degrade gracefully (using documented stale-cache fallback or `forecast_available: false`) on transient network timeouts or HTTP `429` rate limits.
+- **Security & Secret Isolation**:
+  - Never expose `AZURE_MAPS_SUBSCRIPTION_KEY`, `DJANGO_SECRET_KEY`, or internal credentials in frontend `VITE_*` variables, client bundles, logs, error responses, or git history.
+  - Never use wildcard CORS (`*`) in production settings.
+
+## 2. Non-Negotiable Architecture & Domain Invariants
+
+1. **Single Source of Truth for Risk Scoring**:
+   - All weather thresholds, load-weight wind escalations, multi-hazard `max(...)` resolution, route ranking, `"Why Route #1 Won"` explanations, and 0–48h heatmap `risk: int[49]` arrays live **exclusively in Python (`backend/routing/services/risk_engine.py`)**.
+   - Never duplicate weather risk classification thresholds or load-weight escalation rules in TypeScript.
+2. **Strict UTC Backend Math & Geography-Anchored UI Clocks**:
+   - Send `departure_local` from the frontend as a raw timezone-naive `YYYY-MM-DDTHH:mm` string—**never** call `new Date(input).toISOString()` on the client (which silently injects the user's browser timezone).
+   - Convert `departure_local` on the backend using `ZoneInfo(origin_tz)` (detecting spring-forward DST gaps and deterministic `fold=0` fall-back hours) and execute all downstream ETA and weather indexing strictly in UTC.
+   - Format all displayed UI timestamps in the relevant geographic IANA timezone (`origin_tz`, checkpoint `local_tz`, or `destination_tz`)—never in the viewer's browser timezone.
+3. **Weather Semantics & Cache Isolation**:
+   - Classify liquid precipitation on **`rain + showers`** (Open-Meteo separates stratiform `rain` from convective `showers`).
+   - Match instantaneous wind (`wind_speed_10m`, `wind_gusts_10m`) to the **nearest UTC hour** and preceding-hour precipitation sums (`rain + showers`, `snowfall`) to the **ceiling UTC hour**.
+   - **Demo Storm Mode (`demo_storm_mode=True`)** must operate on a deep copy / newly allocated arrays after cache retrieval and must **never** write synthetic weather values into `CACHES`.
+4. **Full-Detail Geospatial Math Before Display Simplification**:
+   - Run step-normalized Haversine scaling, interval checkpoint interpolation, and 1D midpoint mileage partitioning on the **full-detail** routing polyline first.
+   - Apply Ramer-Douglas-Peucker simplification (`0.0005°` tolerance) and 5-decimal coordinate rounding **only** to the display `geometry` returned to the client.
+
+## 3. Definition of Done (Mandatory Verification Gate)
+
+No task or feature is complete until all relevant checks pass with **zero errors and zero warnings**:
+
+- **Backend (`backend/`)**:
+  - `uv run ruff check .`
+  - `uv run ruff format --check .`
+  - `uv run mypy .`
+  - `uv run pytest`
+- **Frontend (`frontend/`)**:
+  - `pnpm run lint` (`oxlint --deny-warnings src`)
+  - `pnpm run format:check` (`prettier --check src`)
+  - `pnpm run build` (`tsc -b && vite build`)
+  - `pnpm run test` (`vitest run`)
+
+## 4. Subproject Rule Scopes
+
+- For TypeScript, React, Material UI, TanStack Query, Zod, and MapLibre GL JS rules, follow `frontend/AGENTS.md`.
+- For Python 3.12+, `uv`, Django, Django REST Framework, concurrency, and service-layer rules, follow `backend/AGENTS.md`.
