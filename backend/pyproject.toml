@@ -1,0 +1,88 @@
+[project]
+name = "roadcast-backend"
+version = "0.1.0"
+description = "Weather-Aware Truck Routing Django + DRF API"
+requires-python = ">=3.12"
+dependencies = [
+    "django>=5.1,<5.3",
+    "django-cors-headers>=4.6.0,<5.0",
+    "django-redis>=5.4.0,<6.0",
+    "djangorestframework>=3.15.2,<4.0",
+    "gunicorn>=23.0.0,<24.0",
+    "httpx>=0.28.0,<1.0",
+    "timezonefinder>=6.5.0,<7.0",
+    "tzdata>=2024.2",
+]
+
+[dependency-groups]
+dev = [
+    "django-stubs[compatible-mypy]>=5.1.1,<6.0",
+    "djangorestframework-stubs[compatible-mypy]>=3.15.2,<4.0",
+    "mypy>=1.14.0,<2.0",
+    "pytest>=8.3.0,<9.0",
+    "pytest-cov>=6.0.0,<7.0",
+    "pytest-django>=4.9.0,<5.0",
+    "ruff>=0.9.0,<1.0",
+]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+extend-exclude = ["migrations"]
+
+[tool.ruff.lint]
+select = [
+    "E",    # pycodestyle errors
+    "F",    # pyflakes
+    "W",    # pycodestyle warnings
+    "I",    # isort import sorting
+    "N",    # pep8-naming
+    "UP",   # pyupgrade (modern Python 3.12 syntax)
+    "B",    # flake8-bugbear
+    "A",    # flake8-builtins
+    "C4",   # flake8-comprehensions
+    "DTZ",  # flake8-datetimez (ban naive datetime calls)
+    "T20",  # flake8-print (use structured logging instead of print)
+    "PT",   # flake8-pytest-style
+    "RET",  # flake8-return
+    "SIM",  # flake8-simplify
+    "ARG",  # flake8-unused-arguments
+    "PTH",  # flake8-use-pathlib
+    "PERF", # perflint
+    "RUF",  # Ruff-specific rules
+    "S",    # flake8-bandit security checks
+]
+
+[tool.ruff.lint.per-file-ignores]
+"**/tests/**/*.py" = [
+    "S101", # allow assert statements in pytest suites
+]
+"manage.py" = [
+    "PLC0415",
+]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+warn_unreachable = true
+show_error_codes = true
+plugins = [
+    "mypy_django_plugin.main",
+    "mypy_drf_plugin.main",
+]
+exclude = ["migrations/"]
+
+[tool.django-stubs]
+django_settings_module = "config.settings"
+
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "config.settings"
+python_files = ["test_*.py"]
+addopts = "--strict-markers --tb=short"
