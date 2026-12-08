@@ -3,17 +3,26 @@ import { useState } from "react";
 import { useController, type Control } from "react-hook-form";
 import { useGeocodeQuery } from "@/features/geocode/geocode.hook";
 import type { GeocodeMatch } from "@/features/geocode/geocode.schema";
-import type { AnalyzeRouteRequest } from "@/features/routes/routes.schema";
+import type { TripFormValues } from "@/features/routes/tripForm.schema";
 import { useDebounce } from "@/hooks/useDebounce";
+import { isSamePlace, type PlacePoint } from "@/utils/tripConstraints";
 
 export interface LocationFieldProps {
   readonly name: "origin" | "destination";
   readonly label: string;
-  readonly control: Control<AnalyzeRouteRequest>;
+  readonly control: Control<TripFormValues>;
+  /** The other endpoint; suggestions within a mile of it are hidden (no zero-length trips). */
+  readonly excludedPlace: PlacePoint | null;
   readonly errorMessage: string | undefined;
 }
 
-export function LocationField({ name, label, control, errorMessage }: LocationFieldProps) {
+export function LocationField({
+  name,
+  label,
+  control,
+  excludedPlace,
+  errorMessage,
+}: LocationFieldProps) {
   const { field } = useController({ name, control });
   const [inputValue, setInputValue] = useState<string>(field.value.label);
 
@@ -23,7 +32,11 @@ export function LocationField({ name, label, control, errorMessage }: LocationFi
   const activeSearchQuery = isConfirmedSelection ? "" : debouncedInput;
 
   const geocodeQuery = useGeocodeQuery(activeSearchQuery);
-  const options: readonly GeocodeMatch[] = geocodeQuery.data ?? [];
+  const matches: readonly GeocodeMatch[] = geocodeQuery.data ?? [];
+  const options = excludedPlace
+    ? matches.filter((match) => !isSamePlace(match, excludedPlace))
+    : matches;
+  const otherEndpoint = name === "origin" ? "destination" : "origin";
 
   const selectedValue: GeocodeMatch | null =
     field.value.label.trim().length > 0
@@ -40,7 +53,9 @@ export function LocationField({ name, label, control, errorMessage }: LocationFi
       ? "Type at least 3 characters..."
       : geocodeQuery.isError
         ? "Location search unavailable"
-        : "No matching locations";
+        : matches.length > options.length
+          ? `Same place as the ${otherEndpoint}; choose somewhere else`
+          : "No matching locations";
 
   return (
     <Autocomplete<GeocodeMatch, false, false, false>
@@ -55,6 +70,11 @@ export function LocationField({ name, label, control, errorMessage }: LocationFi
       loading={geocodeQuery.isFetching}
       noOptionsText={noOptionsText}
       onInputChange={(_event, newInputValue, reason) => {
+        // Typing over a selected place clears the form value below; MUI answers that null value
+        // with a "reset" to "", which would wipe the text being typed. Keep the user's text.
+        if (reason === "reset" && newInputValue === "") {
+          return;
+        }
         setInputValue(newInputValue);
         if ((reason === "input" || reason === "clear") && field.value.label !== "") {
           field.onChange({

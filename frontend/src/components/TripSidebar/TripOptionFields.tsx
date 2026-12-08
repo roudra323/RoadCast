@@ -7,14 +7,11 @@ import {
   Typography,
 } from "@mui/material";
 import { Controller, type Control } from "react-hook-form";
-import {
-  INTERVAL_MILES_OPTIONS,
-  type AnalyzeRouteRequest,
-  type IntervalMiles,
-} from "@/features/routes/routes.schema";
+import { INTERVAL_MILES_OPTIONS, type IntervalMiles } from "@/features/routes/routes.schema";
+import type { TripFormValues } from "@/features/routes/tripForm.schema";
 
 export interface IntervalToggleFieldProps {
-  readonly control: Control<AnalyzeRouteRequest>;
+  readonly control: Control<TripFormValues>;
 }
 
 export function IntervalToggleField({ control }: IntervalToggleFieldProps) {
@@ -52,7 +49,7 @@ export function IntervalToggleField({ control }: IntervalToggleFieldProps) {
 }
 
 export interface TripModeSwitchesProps {
-  readonly control: Control<AnalyzeRouteRequest>;
+  readonly control: Control<TripFormValues>;
 }
 
 export function TripModeSwitches({ control }: TripModeSwitchesProps) {
