@@ -224,9 +224,14 @@ def _compare_primary_factor(best: EvaluatedRoute, runner_up: EvaluatedRoute) -> 
         )
     if bm.avg_risk is not None and sm.avg_risk is None:
         return f"Tied on Severe and High miles; {b_name} has available forecast coverage."
+    tie_prefix = (
+        "No weather forecast available yet; ranked by travel time"
+        if bm.avg_risk is None and sm.avg_risk is None
+        else "Tied on weather risk"
+    )
     if runner_up.travel_time_sec > best.travel_time_sec:
         diff_min = max(1, round((runner_up.travel_time_sec - best.travel_time_sec) / 60))
-        return f"Tied on weather risk; {diff_min} min faster than {s_name}."
+        return f"{tie_prefix}; {diff_min} min faster than {s_name}."
     return f"Tied on weather risk and travel time with {s_name}."
 
 
