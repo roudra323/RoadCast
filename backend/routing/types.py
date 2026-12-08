@@ -187,3 +187,90 @@ class AnalyzeTripResult:
     routes: tuple[EvaluatedRoute, ...]
     heatmap: HeatmapPayload
     debug: DebugTelemetry | None
+
+
+@dataclass(frozen=True, slots=True)
+class RouteStepBoundary:
+    """Cumulative vertex, road offset (meters), and driving time (sec) from routing guidance."""
+
+    point_index: int
+    route_offset_meters: float
+    travel_time_sec: float
+
+
+@dataclass(frozen=True, slots=True)
+class SampledCheckpoint:
+    """Geometric checkpoint sampled along a full-detail polyline prior to weather lookup."""
+
+    index: int
+    mile_marker: float
+    segment_miles: float
+    lat: float
+    lon: float
+    driving_sec: int
+    elapsed_sec: int
+    eta_utc: datetime
+    local_tz: str
+
+
+@dataclass(frozen=True, slots=True)
+class UnrankedRoute:
+    """Evaluated route candidate prior to multi-route lexicographic ranking."""
+
+    route_id: str
+    is_detour_fallback: bool
+    label: str
+    distance_miles: float
+    travel_time_sec: int
+    arrival_utc: datetime
+    coordinates_lon_lat: tuple[tuple[float, float], ...]
+    metrics: RouteMetrics
+    checkpoints: tuple[CheckpointEvaluation, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class HourlyCellForecast:
+    """Normalized UTC hourly weather series for a single 0.1-degree spatial cell."""
+
+    lat_cell: float
+    lon_cell: float
+    stale: bool
+    times_unix: tuple[int, ...]
+    wind_mph: tuple[float, ...]
+    wind_gusts_mph: tuple[float, ...]
+    rain_in_hr: tuple[float, ...]
+    snow_in_hr: tuple[float, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class RawTomTomRoute:
+    """Normalized unranked truck route parsed from TomTom Routing v1."""
+
+    route_id: str
+    label: str
+    is_detour_fallback: bool
+    distance_miles: float
+    driving_time_sec: int
+    points: tuple[LatLon, ...]
+    step_boundaries: tuple[RouteStepBoundary, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class RouteFetchOutcome:
+    """Result of fetching up to 3 truck routes with exact-weight caching and detour fallback."""
+
+    routes: tuple[RawTomTomRoute, ...]
+    route_notice: str | None
+    cache_hit: bool
+
+
+@dataclass(frozen=True, slots=True)
+class WeatherBatchOutcome:
+    """Result of unified 0.1-deg cell weather fetching across cache and Open-Meteo."""
+
+    forecasts_by_cell: dict[tuple[float, float], HourlyCellForecast]
+    open_meteo_locations: int
+    cache_hits: int
+    cache_misses: int
+    stale_cells_served: int
+    heatmap_quota_skipped: bool
