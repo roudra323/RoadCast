@@ -1,3 +1,4 @@
+import CalendarMonthOutlinedIcon from "@mui/icons-material/CalendarMonthOutlined";
 import { Button, Chip, InputAdornment, Paper, Stack, TextField, Typography } from "@mui/material";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { DateTimePicker } from "@mui/x-date-pickers/DateTimePicker";
@@ -93,7 +94,22 @@ export function TripForm({ isSubmitting, onSubmitTrip }: TripFormProps) {
                 timezone="UTC"
                 format={DEPARTURE_DISPLAY_FORMAT}
                 ampm
+                timeSteps={{ minutes: 5 }}
+                slots={{
+                  openPickerIcon: CalendarMonthOutlinedIcon,
+                }}
                 slotProps={{
+                  layout: {
+                    sx: {
+                      "& .MuiMultiSectionDigitalClockSection-root": {
+                        scrollbarWidth: "none",
+                        msOverflowStyle: "none",
+                        "&::-webkit-scrollbar": {
+                          display: "none",
+                        },
+                      },
+                    },
+                  },
                   textField: {
                     size: "small",
                     fullWidth: true,
