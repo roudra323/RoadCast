@@ -6,6 +6,7 @@ from dataclasses import asdict
 from datetime import UTC, datetime
 
 from routing.api.exceptions import FeatureNotReadyError
+from routing.services import tomtom
 from routing.types import (
     AnalyzeTripCommand,
     AnalyzeTripResult,
@@ -21,9 +22,8 @@ def _format_utc_iso(value: datetime) -> str:
 
 
 def geocode_query(query: str) -> tuple[GeocodeMatch, ...]:
-    """Resolve an address query via Azure Maps and enrich matches with offline IANA timezones."""
-    msg = f"Geocoding adapter is not implemented yet (query_len={len(query)})."
-    raise FeatureNotReadyError(msg)
+    """Resolve an address query via TomTom Search v2 and enrich matches with offline timezones."""
+    return tomtom.search_places(query)
 
 
 def analyze_trip(command: AnalyzeTripCommand) -> AnalyzeTripResult:

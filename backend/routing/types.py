@@ -148,7 +148,7 @@ class DebugTelemetry:
     """Optional cache and upstream call diagnostics exposed behind ?debug=1."""
 
     cache_backend: str
-    azure_route_cache_hit: bool
+    route_cache_hit: bool
     open_meteo_locations: int
     weather_cache_hits: int
     weather_cache_misses: int

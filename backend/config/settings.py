@@ -168,10 +168,12 @@ STATIC_URL: str = "static/"
 DEFAULT_AUTO_FIELD: str = "django.db.models.BigAutoField"
 
 # Domain & outbound HTTP adapter configuration (explicit physical units)
-AZURE_MAPS_SUBSCRIPTION_KEY: str = os.getenv("AZURE_MAPS_SUBSCRIPTION_KEY", "").strip()
+TOMTOM_API_KEY: str = os.getenv("TOMTOM_API_KEY", "").strip()
 TRUCK_TARE_WEIGHT_LB: int = int(os.getenv("TRUCK_TARE_WEIGHT_LB", "35000"))
 HTTP_CONNECT_TIMEOUT_SEC: float = float(os.getenv("HTTP_CONNECT_TIMEOUT_SEC", "5.0"))
-HTTP_READ_TIMEOUT_SEC: float = float(os.getenv("HTTP_READ_TIMEOUT_SEC", "15.0"))
+HTTP_READ_TIMEOUT_SEC: float = float(os.getenv("HTTP_READ_TIMEOUT_SEC", "25.0"))
+GEOCODE_CACHE_TTL_SEC: int = int(os.getenv("GEOCODE_CACHE_TTL_SEC", "3600"))
+ROUTE_CACHE_TTL_SEC: int = int(os.getenv("ROUTE_CACHE_TTL_SEC", "1800"))
 WEATHER_FRESH_WINDOW_SEC: int = 1800  # 30 minutes
 OPEN_METEO_MAX_LOCATIONS_PER_MIN: int = int(
     os.getenv("OPEN_METEO_MAX_LOCATIONS_PER_MIN", "480"),
