@@ -123,7 +123,7 @@ export const routeMetaSchema = z.object({
 
 export const debugTelemetrySchema = z.object({
   cache_backend: z.string(),
-  azure_route_cache_hit: z.boolean(),
+  route_cache_hit: z.boolean(),
   open_meteo_locations: z.number().int().nonnegative(),
   weather_cache_hits: z.number().int().nonnegative(),
   weather_cache_misses: z.number().int().nonnegative(),
