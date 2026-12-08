@@ -142,6 +142,7 @@ export type RiskLevel = z.infer<typeof riskLevelSchema>;
 export type LocationPoint = z.infer<typeof locationPointSchema>;
 export type AnalyzeRouteRequest = z.infer<typeof analyzeRouteRequestSchema>;
 export type Checkpoint = z.infer<typeof checkpointSchema>;
+export type RouteMetrics = z.infer<typeof routeMetricsSchema>;
 export type EvaluatedRoute = z.infer<typeof evaluatedRouteSchema>;
 export type HeatmapPayload = z.infer<typeof heatmapSchema>;
 export type AnalyzeRouteResponse = z.infer<typeof analyzeRouteResponseSchema>;

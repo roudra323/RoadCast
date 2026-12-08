@@ -116,6 +116,24 @@ export function getTimeZoneAbbreviation(ianaTimeZone: string, departureLocal?: s
   }
 }
 
+export function getUtcInstantTzAbbreviation(utcIsoString: string, ianaTimeZone: string): string {
+  const date = new Date(utcIsoString);
+  if (Number.isNaN(date.getTime())) {
+    return normalizeIanaTimeZone(ianaTimeZone);
+  }
+  try {
+    const validTz = normalizeIanaTimeZone(ianaTimeZone);
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone: validTz,
+      timeZoneName: "short",
+    }).formatToParts(date);
+    const tzPart = parts.find((part) => part.type === "timeZoneName");
+    return tzPart ? tzPart.value : validTz;
+  } catch {
+    return ianaTimeZone;
+  }
+}
+
 export function formatUtcInTimeZone(utcIsoString: string, ianaTimeZone: string): string {
   const date = new Date(utcIsoString);
   if (Number.isNaN(date.getTime())) {
@@ -143,4 +161,16 @@ export function formatDurationSeconds(totalSeconds: number): string {
     return `${minutes}m`;
   }
   return `${hours}h ${String(minutes).padStart(2, "0")}m`;
+}
+
+/** `19560` -> `"+5h 26m"`, `-600` -> `"−10m"` (true minus sign). */
+export function formatSignedDurationSeconds(deltaSeconds: number): string {
+  const sign = deltaSeconds < 0 ? "−" : "+";
+  return `${sign}${formatDurationSeconds(Math.abs(deltaSeconds))}`;
+}
+
+/** `"2026-12-08T12:45"` -> `"Dec 8, 12:45 PM"`; the raw origin wall clock is never re-zoned. */
+export function formatDepartureLocalShort(departureLocal: string): string {
+  const parsed = parseDepartureLocal(departureLocal);
+  return parsed ? parsed.format("MMM D, h:mm A") : departureLocal;
 }

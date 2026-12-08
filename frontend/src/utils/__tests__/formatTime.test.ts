@@ -1,27 +1,45 @@
 import { describe, expect, it } from "vitest";
-import type { Checkpoint } from "@/features/routes/routes.schema";
 import {
   DEPARTURE_DISPLAY_FORMAT,
   formatDepartureLocal,
+  formatDepartureLocalShort,
   formatDurationSeconds,
+  formatSignedDurationSeconds,
   getDefaultDepartureLocal,
   getOriginNowWallClock,
   getTimeZoneAbbreviation,
+  getUtcInstantTzAbbreviation,
   normalizeIanaTimeZone,
   parseDepartureLocal,
 } from "@/utils/formatTime";
-import { buildHeatmapGeoJson, getHeatmapPropertyKey } from "@/utils/heatmapGeoJson";
-import { interpolateTruckPosition } from "@/utils/truckInterpolation";
+import {
+  buildHeatmapGeoJson,
+  getHeatmapMeanLatitude,
+  getHeatmapPropertyKey,
+} from "@/utils/heatmapGeoJson";
 
 describe("formatTime utilities", () => {
   it("resolves date-aware origin timezone abbreviations across winter (PST) and summer (PDT)", () => {
     expect(getTimeZoneAbbreviation("America/Los_Angeles", "2026-12-08T08:00")).toBe("PST");
     expect(getTimeZoneAbbreviation("America/Los_Angeles", "2026-06-15T08:00")).toBe("PDT");
+    expect(getUtcInstantTzAbbreviation("2026-12-08T16:00:00Z", "America/Los_Angeles")).toBe("PST");
+    expect(getUtcInstantTzAbbreviation("2026-12-09T07:40:00Z", "America/Denver")).toBe("MST");
   });
 
   it("formats durations cleanly without timezone drift", () => {
     expect(formatDurationSeconds(56_400)).toBe("15h 40m");
     expect(formatDurationSeconds(2_700)).toBe("45m");
+  });
+
+  it("formats signed route deltas with a true minus sign", () => {
+    expect(formatSignedDurationSeconds(19_560)).toBe("+5h 26m");
+    expect(formatSignedDurationSeconds(-600)).toBe("\u221210m");
+    expect(formatSignedDurationSeconds(0)).toBe("+0m");
+  });
+
+  it("formats raw departure wall clocks without re-zoning them", () => {
+    expect(formatDepartureLocalShort("2026-12-08T12:45")).toBe("Dec 8, 12:45 PM");
+    expect(formatDepartureLocalShort("not-a-date")).toBe("not-a-date");
   });
 
   it("round-trips departure_local wall-clock strings and formats display tokens properly", () => {
@@ -80,56 +98,31 @@ describe("heatmapGeoJson utilities", () => {
     expect(firstFeature?.properties[getHeatmapPropertyKey("risk", 1)]).toBe(4);
     expect(firstFeature?.properties[getHeatmapPropertyKey("wind", 1)]).toBe(42.0);
     expect(firstFeature?.properties[getHeatmapPropertyKey("rain", 1)]).toBe(0.3);
+    expect(firstFeature?.geometry.coordinates).toEqual([-113.6, 37.1]);
   });
-});
 
-describe("truckInterpolation", () => {
-  const sampleCheckpoints: readonly Checkpoint[] = [
-    {
-      index: 0,
-      mile_marker: 0,
-      segment_miles: 12.5,
-      lat: 34.0,
-      lon: -118.0,
-      elapsed_sec: 0,
-      eta_utc: "2026-12-08T16:30:00Z",
-      local_tz: "America/Los_Angeles",
-      forecast_available: true,
-      stale: false,
-      weather: null,
-      risk_level: 1,
-      risk_label: "Low",
-      trigger_reason: null,
-    },
-    {
-      index: 1,
-      mile_marker: 50,
-      segment_miles: 12.5,
-      lat: 35.0,
-      lon: -117.0,
-      elapsed_sec: 3600,
-      eta_utc: "2026-12-08T17:30:00Z",
-      local_tz: "America/Los_Angeles",
-      forecast_available: true,
-      stale: false,
-      weather: null,
-      risk_level: 1,
-      risk_label: "Low",
-      trigger_reason: null,
-    },
-  ];
+  it("floors fractional playback hours onto whole-hour property keys", () => {
+    expect(getHeatmapPropertyKey("wind", 7.9)).toBe("w7");
+    expect(getHeatmapPropertyKey("snow", -1)).toBe("s0");
+  });
 
-  it("syncs half-hour departure offsets against floored base_utc accurately", () => {
-    // base_utc is 16:00Z while departure is 16:30Z -> at slider +1h (17:00Z), truck is 30m (0.5) into segment!
-    const posAtHour1 = interpolateTruckPosition({
-      checkpoints: sampleCheckpoints,
-      baseUtcIso: "2026-12-08T16:00:00Z",
-      departureUtcIso: "2026-12-08T16:30:00Z",
-      travelTimeSec: 3600,
-      hourIndex: 1,
-    });
-
-    expect(posAtHour1?.lat).toBeCloseTo(34.5, 5);
-    expect(posAtHour1?.lon).toBeCloseTo(-117.5, 5);
+  it("averages corridor grid latitude and tolerates empty grids", () => {
+    const base = {
+      status: "ok" as const,
+      base_utc: "2026-12-08T16:00:00Z",
+      hours: 1,
+      grid_step_deg: 0.4,
+    };
+    const point = { lon: -110, risk: [1], wind: [0], rain: [0], snow: [0] };
+    expect(getHeatmapMeanLatitude({ ...base, points: [] })).toBe(0);
+    expect(
+      getHeatmapMeanLatitude({
+        ...base,
+        points: [
+          { ...point, lat: 34 },
+          { ...point, lat: 40 },
+        ],
+      }),
+    ).toBe(37);
   });
 });
