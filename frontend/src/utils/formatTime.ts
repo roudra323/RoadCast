@@ -12,10 +12,53 @@ export const DEPARTURE_DISPLAY_FORMAT = "MMM D, YYYY h:mm A";
 
 const RAW_WALL_CLOCK_REGEX = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/;
 
+/** Validate an IANA timezone string via Intl, falling back safely to `"UTC"`. */
+export function normalizeIanaTimeZone(ianaTimeZone: string | undefined): string {
+  if (!ianaTimeZone) {
+    return "UTC";
+  }
+  try {
+    return Intl.DateTimeFormat("en-US", { timeZone: ianaTimeZone }).resolvedOptions().timeZone;
+  } catch {
+    return "UTC";
+  }
+}
+
 /**
- * Parse a raw timezone-naive `YYYY-MM-DDTHH:mm` string into a UTC-mode Dayjs value.
- * Using UTC mode inside MUI DateTimePicker (`timezone="UTC"`) keeps the picker acting
- * as a pure wall-clock calendar immune to the viewer's browser DST transitions.
+ * Resolve current wall-clock `YYYY-MM-DDTHH:mm` in `ianaTimeZone` via `Intl.DateTimeFormat`,
+ * avoiding Day.js `plugin/timezone` host-browser DST formatting bugs.
+ */
+export function getOriginNowWallClock(
+  ianaTimeZone: string,
+  referenceEpochMs: number = Date.now(),
+): string {
+  const validTz = normalizeIanaTimeZone(ianaTimeZone);
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: validTz,
+    hourCycle: "h23",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).formatToParts(new Date(referenceEpochMs));
+
+  const getPart = (type: Intl.DateTimeFormatPartTypes): string =>
+    parts.find((part) => part.type === type)?.value ?? "00";
+
+  const year = getPart("year");
+  const month = getPart("month");
+  const day = getPart("day");
+  const rawHour = getPart("hour");
+  const hour = rawHour === "24" ? "00" : rawHour;
+  const minute = getPart("minute");
+  return `${year}-${month}-${day}T${hour}:${minute}`;
+}
+
+/**
+ * Parse a raw timezone-naive `YYYY-MM-DDTHH:mm` string into a UTC-mode Dayjs carrier.
+ * Using `dayjs.utc` keeps MUI DateTimePicker immune to Day.js 1.11.23's host-browser
+ * DST bug while `getOriginNowWallClock` anchors Today, `referenceDate`, and defaults to `originTz`.
  */
 export function parseDepartureLocal(departureLocal: string): Dayjs | null {
   if (!departureLocal || !RAW_WALL_CLOCK_REGEX.test(departureLocal)) {
@@ -28,6 +71,18 @@ export function parseDepartureLocal(departureLocal: string): Dayjs | null {
 /** Serialize a picked UTC-mode Dayjs value back to a raw wall-clock `YYYY-MM-DDTHH:mm` string. */
 export function formatDepartureLocal(value: Dayjs | null): string {
   return value && value.isValid() ? value.utc().format(DEPARTURE_LOCAL_FORMAT) : "";
+}
+
+/** Return a default departure `YYYY-MM-DDTHH:mm` ~30m ahead in `ianaTimeZone`, snapped to 15m. */
+export function getDefaultDepartureLocal(
+  ianaTimeZone: string,
+  referenceEpochMs: number = Date.now(),
+): string {
+  const futureEpochMs = referenceEpochMs + 30 * 60_000;
+  const wallClock = getOriginNowWallClock(ianaTimeZone, futureEpochMs);
+  const rawMinute = Number(wallClock.slice(14, 16));
+  const snappedMinute = String(Math.floor(rawMinute / 15) * 15).padStart(2, "0");
+  return `${wallClock.slice(0, 14)}${snappedMinute}`;
 }
 
 function parseLocalDateAnchor(departureLocal?: string): Date {

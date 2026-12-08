@@ -8,7 +8,7 @@ export const intervalMilesSchema = z.union([z.literal(10), z.literal(25), z.lite
 export const locationPointSchema = z.object({
   lat: z.number().min(-90).max(90),
   lon: z.number().min(-180).max(180),
-  label: z.string().trim().min(1).max(255),
+  label: z.string().trim().min(1, "Select a location from the dropdown suggestions.").max(255),
   timezone: z.string().min(1).optional(),
 });
 

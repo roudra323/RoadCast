@@ -2,12 +2,10 @@ import CalendarMonthOutlinedIcon from "@mui/icons-material/CalendarMonthOutlined
 import { Button, Chip, InputAdornment, Paper, Stack, TextField, Typography } from "@mui/material";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { DateTimePicker } from "@mui/x-date-pickers/DateTimePicker";
+import { useMemo } from "react";
 import { Controller, useForm } from "react-hook-form";
-import {
-  IntervalToggleField,
-  LocationField,
-  TripModeSwitches,
-} from "@/components/TripSidebar/LocationField";
+import { LocationField } from "@/components/TripSidebar/LocationField";
+import { IntervalToggleField, TripModeSwitches } from "@/components/TripSidebar/TripOptionFields";
 import {
   analyzeRouteRequestSchema,
   type AnalyzeRouteRequest,
@@ -15,7 +13,10 @@ import {
 import {
   DEPARTURE_DISPLAY_FORMAT,
   formatDepartureLocal,
+  getDefaultDepartureLocal,
+  getOriginNowWallClock,
   getTimeZoneAbbreviation,
+  normalizeIanaTimeZone,
   parseDepartureLocal,
 } from "@/utils/formatTime";
 
@@ -24,27 +25,32 @@ export interface TripFormProps {
   readonly onSubmitTrip: (payload: AnalyzeRouteRequest) => void;
 }
 
-const DEFAULT_FORM_VALUES: AnalyzeRouteRequest = {
-  origin: {
-    lat: 34.0522,
-    lon: -118.2437,
-    label: "Los Angeles, CA",
-    timezone: "America/Los_Angeles",
-  },
-  destination: {
-    lat: 39.7392,
-    lon: -104.9903,
-    label: "Denver, CO",
-    timezone: "America/Denver",
-  },
-  departure_local: "2026-12-08T08:00",
-  load_weight_lb: 42_000,
-  interval_miles: 25,
-  apply_hos_breaks: false,
-  demo_storm_mode: false,
-};
+const DEFAULT_ORIGIN_TIMEZONE = "America/Los_Angeles";
+
+function buildDefaultFormValues(): AnalyzeRouteRequest {
+  return {
+    origin: {
+      lat: 34.0522,
+      lon: -118.2437,
+      label: "Los Angeles, CA",
+      timezone: DEFAULT_ORIGIN_TIMEZONE,
+    },
+    destination: {
+      lat: 39.7392,
+      lon: -104.9903,
+      label: "Denver, CO",
+      timezone: "America/Denver",
+    },
+    departure_local: getDefaultDepartureLocal(DEFAULT_ORIGIN_TIMEZONE),
+    load_weight_lb: 42_000,
+    interval_miles: 25,
+    apply_hos_breaks: false,
+    demo_storm_mode: false,
+  };
+}
 
 export function TripForm({ isSubmitting, onSubmitTrip }: TripFormProps) {
+  const defaultValues = useMemo(buildDefaultFormValues, []);
   const {
     control,
     handleSubmit,
@@ -52,29 +58,31 @@ export function TripForm({ isSubmitting, onSubmitTrip }: TripFormProps) {
     formState: { errors },
   } = useForm<AnalyzeRouteRequest>({
     resolver: zodResolver(analyzeRouteRequestSchema),
-    defaultValues: DEFAULT_FORM_VALUES,
+    defaultValues,
   });
 
-  const originTz = watch("origin.timezone") ?? "America/Los_Angeles";
+  const originTz = normalizeIanaTimeZone(watch("origin.timezone") ?? DEFAULT_ORIGIN_TIMEZONE);
   const departureLocal = watch("departure_local");
   const originTzBadge = getTimeZoneAbbreviation(originTz, departureLocal);
+  const originNowWallClock = getOriginNowWallClock(originTz);
+  const originTodayDate = originNowWallClock.slice(0, 10);
+  const originReferenceDate = parseDepartureLocal(originNowWallClock);
 
   return (
     <Paper component="form" onSubmit={handleSubmit(onSubmitTrip)} sx={{ p: 2 }}>
       <Stack spacing={2}>
         <LocationField
-          name="origin.label"
+          name="origin"
           label="Origin"
           control={control}
-          errorMessage={errors.origin?.label?.message}
-          fallbackHelperText="Autocomplete wiring ready"
+          errorMessage={errors.origin?.label?.message ?? errors.origin?.message}
         />
 
         <LocationField
-          name="destination.label"
+          name="destination"
           label="Destination"
           control={control}
-          errorMessage={errors.destination?.label?.message}
+          errorMessage={errors.destination?.label?.message ?? errors.destination?.message}
         />
 
         <Stack spacing={0.75}>
@@ -92,6 +100,7 @@ export function TripForm({ isSubmitting, onSubmitTrip }: TripFormProps) {
                 value={parseDepartureLocal(field.value)}
                 onChange={(value) => field.onChange(formatDepartureLocal(value))}
                 timezone="UTC"
+                {...(originReferenceDate !== null ? { referenceDate: originReferenceDate } : {})}
                 format={DEPARTURE_DISPLAY_FORMAT}
                 ampm
                 timeSteps={{ minutes: 5 }}
@@ -99,6 +108,9 @@ export function TripForm({ isSubmitting, onSubmitTrip }: TripFormProps) {
                   openPickerIcon: CalendarMonthOutlinedIcon,
                 }}
                 slotProps={{
+                  day: (ownerState) => ({
+                    today: ownerState.day.utc().format("YYYY-MM-DD") === originTodayDate,
+                  }),
                   layout: {
                     sx: {
                       "& .MuiMultiSectionDigitalClockSection-root": {

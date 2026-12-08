@@ -4,7 +4,10 @@ import {
   DEPARTURE_DISPLAY_FORMAT,
   formatDepartureLocal,
   formatDurationSeconds,
+  getDefaultDepartureLocal,
+  getOriginNowWallClock,
   getTimeZoneAbbreviation,
+  normalizeIanaTimeZone,
   parseDepartureLocal,
 } from "@/utils/formatTime";
 import { buildHeatmapGeoJson, getHeatmapPropertyKey } from "@/utils/heatmapGeoJson";
@@ -21,16 +24,29 @@ describe("formatTime utilities", () => {
     expect(formatDurationSeconds(2_700)).toBe("45m");
   });
 
-  it("round-trips departure_local wall-clock strings and formats Day.js display tokens properly", () => {
+  it("round-trips departure_local wall-clock strings and formats display tokens properly", () => {
     const parsed = parseDepartureLocal("2026-12-08T08:00");
-    expect(formatDepartureLocal(parsed)).toBe("2026-12-08T08:00");
     expect(parsed?.format(DEPARTURE_DISPLAY_FORMAT)).toBe("Dec 8, 2026 8:00 AM");
+    expect(formatDepartureLocal(parsed)).toBe("2026-12-08T08:00");
     expect(formatDepartureLocal(parseDepartureLocal("2026-06-15T23:45"))).toBe("2026-06-15T23:45");
   });
 
-  it("preserves wall-clock hours across viewer-browser DST spring-forward transitions", () => {
+  it("preserves wall-clock hours in non-DST origin zones regardless of viewer browser DST", () => {
     // 2026-03-08 02:30 is skipped in America/New_York but valid in America/Phoenix (no DST).
-    expect(formatDepartureLocal(parseDepartureLocal("2026-03-08T02:30"))).toBe("2026-03-08T02:30");
+    const phoenix = parseDepartureLocal("2026-03-08T02:30");
+    expect(phoenix?.hour()).toBe(2);
+    expect(formatDepartureLocal(phoenix)).toBe("2026-03-08T02:30");
+  });
+
+  it("anchors Today wall-clock and default departure to originTz even when UTC is next calendar day", () => {
+    expect(normalizeIanaTimeZone("America/Denver")).toBe("America/Denver");
+    expect(normalizeIanaTimeZone("Invalid/Zone")).toBe("UTC");
+    expect(normalizeIanaTimeZone(undefined)).toBe("UTC");
+
+    // 2026-12-09T02:10Z is still Dec 8 (18:10 PST) in Los Angeles; +30m -> 18:40 -> snaps to 18:30.
+    const dec9UtcEarly = Date.UTC(2026, 11, 9, 2, 10);
+    expect(getOriginNowWallClock("America/Los_Angeles", dec9UtcEarly)).toBe("2026-12-08T18:10");
+    expect(getDefaultDepartureLocal("America/Los_Angeles", dec9UtcEarly)).toBe("2026-12-08T18:30");
   });
 
   it("rejects blank, malformed, or timezone-offset strings in parseDepartureLocal", () => {
