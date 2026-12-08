@@ -1,127 +1,101 @@
 import PauseIcon from "@mui/icons-material/Pause";
 import PlayArrowIcon from "@mui/icons-material/PlayArrow";
-import {
-  IconButton,
-  Paper,
-  Slider,
-  Stack,
-  ToggleButton,
-  ToggleButtonGroup,
-  Typography,
-} from "@mui/material";
+import { Button, IconButton, Paper, Slider, Stack, Typography } from "@mui/material";
+import type { PlaybackSpeed } from "@/hooks/usePlayback";
 import { formatUtcInTimeZone } from "@/utils/formatTime";
-import type { HeatmapMetric } from "@/utils/heatmapGeoJson";
+import { HEATMAP_LAST_HOUR_INDEX } from "@/utils/routeComparison";
 
 export interface HeatmapTimelineBarProps {
   readonly hourIndex: number;
   readonly isPlaying: boolean;
-  readonly metric: HeatmapMetric;
-  readonly baseUtcIso: string | null;
+  readonly playbackSpeed: PlaybackSpeed;
+  readonly baseUtcIso: string;
   readonly originTz: string;
   readonly disabled: boolean;
+  /** Slider hours for the selected route's departure and arrival (null when off the 0–48h axis). */
+  readonly departHour: number | null;
+  readonly arriveHour: number | null;
   readonly onHourChange: (nextHour: number) => void;
   readonly onTogglePlay: () => void;
-  readonly onMetricChange: (nextMetric: HeatmapMetric) => void;
+  readonly onToggleSpeed: () => void;
 }
 
-const METRIC_OPTIONS: readonly { readonly value: HeatmapMetric; readonly label: string }[] = [
-  { value: "risk", label: "Combined Risk" },
-  { value: "wind", label: "Wind" },
-  { value: "rain", label: "Rain" },
-  { value: "snow", label: "Snow" },
-];
+function buildMarks(departHour: number | null, arriveHour: number | null) {
+  const marks: { value: number; label: string }[] = [];
+  if (departHour !== null) marks.push({ value: departHour, label: "Depart" });
+  if (arriveHour !== null && arriveHour <= HEATMAP_LAST_HOUR_INDEX) {
+    marks.push({ value: arriveHour, label: "Arrive" });
+  }
+  return marks;
+}
 
-export function HeatmapTimelineBar({
-  hourIndex,
-  isPlaying,
-  metric,
-  baseUtcIso,
-  originTz,
-  disabled,
-  onHourChange,
-  onTogglePlay,
-  onMetricChange,
-}: HeatmapTimelineBarProps) {
-  const sliderUtcIso = baseUtcIso
-    ? new Date(Date.parse(baseUtcIso) + hourIndex * 3600 * 1000).toISOString()
-    : null;
+/** Floating 0–48h corridor forecast scrubber with play/pause, speed, and trip milestones. */
+export function HeatmapTimelineBar(props: HeatmapTimelineBarProps) {
+  const { hourIndex, isPlaying, playbackSpeed, baseUtcIso, originTz, disabled } = props;
+  const wholeHour = Math.floor(hourIndex);
+  const sliderUtcIso = new Date(Date.parse(baseUtcIso) + wholeHour * 3_600_000).toISOString();
 
   return (
     <Paper
       sx={{
         position: "absolute",
-        bottom: 16,
+        bottom: { xs: 12, sm: 16 },
         left: "50%",
         transform: "translateX(-50%)",
-        width: { xs: "calc(100% - 24px)", sm: 620 },
-        maxWidth: "calc(100% - 24px)",
+        width: { xs: "calc(100% - 24px)", sm: 520 },
         px: 2,
-        py: 1.25,
+        pt: 1,
+        pb: 0.5,
         zIndex: 10,
-        bgcolor: "rgba(255, 255, 255, 0.96)",
-        backdropFilter: "blur(8px)",
+        boxShadow: 2,
       }}
     >
-      <Stack spacing={1}>
-        <Stack
-          direction="row"
-          sx={{ justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 1 }}
-        >
-          <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
-            <IconButton
-              size="small"
-              color="primary"
-              onClick={onTogglePlay}
-              disabled={disabled}
-              aria-label={isPlaying ? "Pause forecast playback" : "Play 48-hour forecast"}
-            >
-              {isPlaying ? <PauseIcon fontSize="small" /> : <PlayArrowIcon fontSize="small" />}
-            </IconButton>
-            <Typography variant="subtitle2">+{hourIndex}h Corridor Forecast</Typography>
-            {sliderUtcIso ? (
-              <Typography variant="caption" sx={{ color: "text.secondary" }}>
-                · {formatUtcInTimeZone(sliderUtcIso, originTz)} (Origin)
-              </Typography>
-            ) : null}
-          </Stack>
-
-          <ToggleButtonGroup
-            exclusive
-            size="small"
-            value={metric}
-            disabled={disabled}
-            onChange={(_event, nextMetric: HeatmapMetric | null) => {
-              if (nextMetric !== null) {
-                onMetricChange(nextMetric);
-              }
-            }}
-            aria-label="Corridor weather metric"
-          >
-            {METRIC_OPTIONS.map((opt) => (
-              <ToggleButton key={opt.value} value={opt.value} sx={{ py: 0.25, px: 1 }}>
-                <Typography variant="caption" sx={{ fontWeight: 600 }}>
-                  {opt.label}
-                </Typography>
-              </ToggleButton>
-            ))}
-          </ToggleButtonGroup>
-        </Stack>
-
-        <Slider
+      <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
+        <IconButton
           size="small"
-          min={0}
-          max={48}
-          step={1}
-          value={hourIndex}
+          color="primary"
+          onClick={props.onTogglePlay}
           disabled={disabled}
-          onChange={(_event, value) => {
-            if (typeof value === "number") {
-              onHourChange(value);
-            }
-          }}
-          aria-label="0 to 48 hour corridor weather forecast slider"
-        />
+          aria-label={isPlaying ? "Pause forecast playback" : "Play 48-hour forecast"}
+        >
+          {isPlaying ? <PauseIcon fontSize="small" /> : <PlayArrowIcon fontSize="small" />}
+        </IconButton>
+        <Typography variant="subtitle2" sx={{ minWidth: 40 }}>
+          +{wholeHour}h
+        </Typography>
+        <Typography variant="caption" noWrap sx={{ color: "text.secondary", flexGrow: 1 }}>
+          {formatUtcInTimeZone(sliderUtcIso, originTz)} · origin time
+        </Typography>
+        <Button
+          size="small"
+          variant="outlined"
+          disabled={disabled}
+          onClick={props.onToggleSpeed}
+          aria-label={`Playback speed ${playbackSpeed}x`}
+          sx={{ minWidth: 40, py: 0, px: 1 }}
+        >
+          {playbackSpeed}×
+        </Button>
       </Stack>
+      <Slider
+        size="small"
+        min={0}
+        max={HEATMAP_LAST_HOUR_INDEX}
+        step={1}
+        value={hourIndex}
+        disabled={disabled}
+        marks={buildMarks(props.departHour, props.arriveHour)}
+        onChange={(_event, value) => typeof value === "number" && props.onHourChange(value)}
+        aria-label="0 to 48 hour corridor weather forecast slider"
+        sx={{
+          mx: 1,
+          width: "calc(100% - 16px)",
+          "& .MuiSlider-markLabel": { fontSize: "0.65rem", top: 22 },
+          "& .MuiSlider-thumb": { transition: isPlaying ? "none" : undefined },
+          "& .MuiSlider-track": { transition: isPlaying ? "none" : undefined },
+          mb: 1,
+        }}
+      />
     </Paper>
   );
 }

@@ -1,114 +1,84 @@
-import LocalShippingIcon from "@mui/icons-material/LocalShipping";
 import MenuIcon from "@mui/icons-material/Menu";
-import { Box, Drawer, Fab, Stack, Typography, useMediaQuery, useTheme } from "@mui/material";
-import { useEffect, useState } from "react";
+import { Box, Drawer, Fab, useMediaQuery, useTheme } from "@mui/material";
+import { useState } from "react";
 import { HeatmapTimelineBar } from "@/components/Heatmap/HeatmapTimelineBar";
 import { MapCanvas } from "@/components/Map/MapCanvas";
-import { AdvisoryBanner } from "@/components/TripSidebar/AdvisoryBanner";
-import { RiskLegend } from "@/components/TripSidebar/RiskLegend";
-import { RouteSummaryList } from "@/components/TripSidebar/RouteSummaryList";
-import { TripForm } from "@/components/TripSidebar/TripForm";
+import { MapLoadingOverlay } from "@/components/Map/MapLoadingOverlay";
+import type { CheckpointFocusRequest } from "@/components/Map/useMapInteraction";
+import { MobileRouteSummary } from "@/components/TripSidebar/MobileRouteSummary";
+import { TripSidebarPanel } from "@/components/TripSidebar/TripSidebarPanel";
 import { useRouteAnalysisQuery } from "@/features/routes/routes.hook";
-import type { AnalyzeRouteRequest } from "@/features/routes/routes.schema";
-import { ApiError } from "@/lib/axios";
+import type { AnalyzeRouteRequest, RiskLevel } from "@/features/routes/routes.schema";
+import { usePlayback } from "@/hooks/usePlayback";
 import type { HeatmapMetric } from "@/utils/heatmapGeoJson";
-
-const SIDEBAR_WIDTH_PX = 400;
+import {
+  clampHourIndex,
+  findFirstCheckpointAtLevel,
+  hourIndexForUtc,
+} from "@/utils/routeComparison";
 
 export function App() {
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down("md"));
-
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [submittedParams, setSubmittedParams] = useState<AnalyzeRouteRequest | null>(null);
   const [userSelectedRouteId, setUserSelectedRouteId] = useState<string | null>(null);
-  const [hourIndex, setHourIndex] = useState(0);
-  const [isPlaying, setIsPlaying] = useState(false);
   const [heatmapMetric, setHeatmapMetric] = useState<HeatmapMetric>("risk");
+  const [focusRequest, setFocusRequest] = useState<CheckpointFocusRequest | null>(null);
+  const [isFormOpen, setIsFormOpen] = useState(true);
+  const playback = usePlayback();
 
   const routeQuery = useRouteAnalysisQuery(submittedParams);
   const response = routeQuery.data ?? null;
   const routes = response?.routes ?? [];
-
-  const activeRouteId =
-    userSelectedRouteId && routes.some((route) => route.id === userSelectedRouteId)
-      ? userSelectedRouteId
-      : (response?.meta.recommended_route_id ?? routes[0]?.id ?? null);
-
-  useEffect(() => {
-    if (!isPlaying) {
-      return;
-    }
-    const timerId = window.setInterval(() => {
-      setHourIndex((prev) => (prev >= 48 ? 0 : prev + 1));
-    }, 350);
-    return () => window.clearInterval(timerId);
-  }, [isPlaying]);
-
-  const errorMessage =
-    routeQuery.error instanceof ApiError
-      ? routeQuery.error.message
-      : routeQuery.error instanceof Error
-        ? routeQuery.error.message
-        : null;
+  const selectedRoute =
+    routes.find((route) => route.id === userSelectedRouteId) ??
+    routes.find((route) => route.id === response?.meta.recommended_route_id) ??
+    routes[0] ??
+    null;
+  const baseUtcIso = response?.heatmap.base_utc ?? null;
+  const departHour =
+    baseUtcIso && response ? hourIndexForUtc(response.meta.departure_utc, baseUtcIso) : null;
+  const arriveHour =
+    baseUtcIso && selectedRoute ? hourIndexForUtc(selectedRoute.arrival_utc, baseUtcIso) : null;
 
   const handleSubmitTrip = (payload: AnalyzeRouteRequest) => {
-    setIsPlaying(false);
-    setHourIndex(0);
+    playback.stopAt(0);
     setUserSelectedRouteId(null);
+    setFocusRequest(null);
     setSubmittedParams(payload);
-    if (isMobile) {
-      setMobileDrawerOpen(false);
-    }
+    setIsFormOpen(false);
+    setMobileDrawerOpen(false);
   };
 
-  const sidebarContent = (
-    <Box
-      sx={{
-        width: SIDEBAR_WIDTH_PX,
-        maxWidth: "100vw",
-        height: "100%",
-        overflowY: "auto",
-        p: 2,
-        bgcolor: "background.paper",
-        borderRight: { md: 1 },
-        borderColor: { md: "divider" },
-      }}
-    >
-      <Stack spacing={2}>
-        <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
-          <LocalShippingIcon color="primary" />
-          <Box>
-            <Typography variant="h6" sx={{ lineHeight: 1.2 }}>
-              RoadCast
-            </Typography>
-            <Typography variant="caption" sx={{ color: "text.secondary" }}>
-              Weather-Aware Commercial Truck Routing
-            </Typography>
-          </Box>
-        </Stack>
+  const handleFocusHazard = (routeId: string, level: RiskLevel) => {
+    const route = routes.find((candidate) => candidate.id === routeId);
+    const checkpoint = route ? findFirstCheckpointAtLevel(route, level) : null;
+    if (!checkpoint || !baseUtcIso) return;
+    setUserSelectedRouteId(routeId);
+    playback.stopAt(clampHourIndex(hourIndexForUtc(checkpoint.eta_utc, baseUtcIso) ?? 0));
+    setFocusRequest((prev) => ({
+      routeId,
+      index: checkpoint.index,
+      nonce: (prev?.nonce ?? 0) + 1,
+    }));
+    setMobileDrawerOpen(false);
+  };
 
-        <TripForm isSubmitting={routeQuery.isFetching} onSubmitTrip={handleSubmitTrip} />
-
-        <AdvisoryBanner
-          demoStormActive={Boolean(submittedParams?.demo_storm_mode)}
-          delayRecommended={Boolean(response?.meta.delay_recommended)}
-          routeNotice={response?.meta.route_notice ?? null}
-          errorMessage={errorMessage}
-        />
-
-        <RiskLegend />
-
-        <RouteSummaryList
-          routes={routes}
-          destinationTz={response?.meta.destination_tz ?? "UTC"}
-          recommendationReason={response?.meta.recommendation_reason ?? null}
-          selectedRouteId={activeRouteId}
-          isLoading={routeQuery.isPending && submittedParams !== null}
-          onSelectRoute={setUserSelectedRouteId}
-        />
-      </Stack>
-    </Box>
+  const sidebar = (
+    <TripSidebarPanel
+      submittedTrip={submittedParams}
+      response={response}
+      selectedRouteId={selectedRoute?.id ?? null}
+      isFetching={routeQuery.isFetching}
+      isShowingPreviousResults={routeQuery.isPlaceholderData}
+      errorMessage={routeQuery.error?.message ?? null}
+      isFormOpen={isFormOpen}
+      onFormOpenChange={setIsFormOpen}
+      onSubmitTrip={handleSubmitTrip}
+      onSelectRoute={setUserSelectedRouteId}
+      onFocusHazard={handleFocusHazard}
+    />
   );
 
   return (
@@ -120,10 +90,10 @@ export function App() {
           onClose={() => setMobileDrawerOpen(false)}
           ModalProps={{ keepMounted: true }}
         >
-          {sidebarContent}
+          {sidebar}
         </Drawer>
       ) : (
-        sidebarContent
+        sidebar
       )}
 
       <Box component="main" sx={{ position: "relative", flexGrow: 1, height: "100%" }}>
@@ -132,7 +102,7 @@ export function App() {
             size="small"
             color="primary"
             onClick={() => setMobileDrawerOpen(true)}
-            aria-label="Open trip planner sidebar"
+            aria-label="Open trip planner"
             sx={{ position: "absolute", top: 12, left: 12, zIndex: 10 }}
           >
             <MenuIcon />
@@ -141,24 +111,46 @@ export function App() {
 
         <MapCanvas
           routes={routes}
-          selectedRouteId={activeRouteId}
+          selectedRouteId={selectedRoute?.id ?? null}
           heatmap={response?.heatmap ?? null}
           departureUtcIso={response?.meta.departure_utc ?? null}
-          hourIndex={hourIndex}
+          destinationTz={response?.meta.destination_tz ?? "UTC"}
+          originLabel={submittedParams?.origin.label ?? "Origin"}
+          destinationLabel={submittedParams?.destination.label ?? "Destination"}
+          hourIndex={playback.hourIndex}
           heatmapMetric={heatmapMetric}
-        />
-
-        <HeatmapTimelineBar
-          hourIndex={hourIndex}
-          isPlaying={isPlaying}
-          metric={heatmapMetric}
-          baseUtcIso={response?.heatmap.base_utc ?? null}
-          originTz={response?.meta.origin_tz ?? "America/Los_Angeles"}
-          disabled={!response || response.heatmap.status !== "ok"}
-          onHourChange={setHourIndex}
-          onTogglePlay={() => setIsPlaying((prev) => !prev)}
+          focusRequest={focusRequest}
+          onSelectRoute={setUserSelectedRouteId}
           onMetricChange={setHeatmapMetric}
         />
+
+        <MapLoadingOverlay
+          isFetching={routeQuery.isFetching}
+          hasPreviousResults={response !== null}
+        />
+
+        {isMobile && selectedRoute && !routeQuery.isFetching ? (
+          <MobileRouteSummary
+            route={selectedRoute}
+            onOpenDetails={() => setMobileDrawerOpen(true)}
+          />
+        ) : null}
+
+        {response && baseUtcIso ? (
+          <HeatmapTimelineBar
+            hourIndex={playback.hourIndex}
+            isPlaying={playback.isPlaying}
+            playbackSpeed={playback.speed}
+            baseUtcIso={baseUtcIso}
+            originTz={response.meta.origin_tz}
+            disabled={response.heatmap.status !== "ok"}
+            departHour={departHour === null ? null : clampHourIndex(departHour)}
+            arriveHour={arriveHour}
+            onHourChange={playback.seek}
+            onTogglePlay={playback.togglePlay}
+            onToggleSpeed={playback.toggleSpeed}
+          />
+        ) : null}
       </Box>
     </Box>
   );
