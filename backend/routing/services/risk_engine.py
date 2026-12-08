@@ -1,3 +1,278 @@
 """Single-source-of-truth weather risk thresholds, load escalations, ranking, and explainer."""
 
 from __future__ import annotations
+
+from collections.abc import Sequence
+
+from routing.types import (
+    CheckpointEvaluation,
+    EvaluatedRoute,
+    RiskTier,
+    RouteMetrics,
+    SampledCheckpoint,
+    UnrankedRoute,
+    WeatherReading,
+)
+
+
+def classify_wind_risk(wind_mph: float, load_weight_lb: int) -> tuple[RiskTier, str]:
+    """Classify sustained wind speed (mph) with top-down cargo load-weight escalations."""
+    if wind_mph >= 55.0:
+        return RiskTier.NO_TRAVEL, f"Wind {wind_mph:.1f} mph (>= 55 mph)"
+    if wind_mph >= 45.0:
+        if load_weight_lb > 30_000:
+            return RiskTier.NO_TRAVEL, f"Wind {wind_mph:.1f} mph + load > 30,000 lb"
+        return RiskTier.SEVERE, f"Wind {wind_mph:.1f} mph"
+    if wind_mph >= 35.0:
+        if load_weight_lb > 40_000:
+            return RiskTier.SEVERE, f"Wind {wind_mph:.1f} mph + load > 40,000 lb"
+        return RiskTier.HIGH, f"Wind {wind_mph:.1f} mph"
+    if wind_mph >= 25.0:
+        return RiskTier.MODERATE, f"Wind {wind_mph:.1f} mph"
+    return RiskTier.LOW, "Calm/normal wind"
+
+
+def _precip_risk(
+    rate_in_hr: float,
+    no_travel_above: float,
+    ladder: tuple[tuple[float, RiskTier], ...],
+    hazard: str,
+    clear_label: str,
+) -> tuple[RiskTier, str]:
+    """Classify precipitation intensity (in/hr) against a shared severity ladder."""
+    if rate_in_hr > no_travel_above:
+        return (
+            RiskTier.NO_TRAVEL,
+            f"{hazard} {rate_in_hr:.2f} in/hr (> {no_travel_above:.2f} in/hr)",
+        )
+    for threshold, tier in ladder:
+        if rate_in_hr >= threshold:
+            return tier, f"{hazard} {rate_in_hr:.2f} in/hr"
+    return RiskTier.LOW, clear_label
+
+
+def classify_rain_risk(rain_in_hr: float) -> tuple[RiskTier, str]:
+    """Classify liquid precipitation (rain + showers, in/hr) using conservative boundaries."""
+    ladder = ((0.50, RiskTier.SEVERE), (0.25, RiskTier.HIGH), (0.10, RiskTier.MODERATE))
+    return _precip_risk(rain_in_hr, 1.00, ladder, "Rain", "Light/no rain")
+
+
+def classify_snow_risk(snow_in_hr: float) -> tuple[RiskTier, str]:
+    """Classify snowfall intensity (in/hr) using conservative boundaries."""
+    ladder = ((2.0, RiskTier.SEVERE), (1.0, RiskTier.HIGH), (0.5, RiskTier.MODERATE))
+    return _precip_risk(snow_in_hr, 3.0, ladder, "Snow", "Light/no snow")
+
+
+def classify_weather_reading(weather: WeatherReading, load_weight_lb: int) -> tuple[RiskTier, str]:
+    """Resolve multi-hazard weather into the highest RiskTier and combined trigger reason."""
+    wind_res = classify_wind_risk(weather.wind_mph, load_weight_lb)
+    rain_res = classify_rain_risk(weather.rain_in_hr)
+    snow_res = classify_snow_risk(weather.snow_in_hr)
+
+    results = (wind_res, rain_res, snow_res)
+    top_tier = max(tier for tier, _reason in results)
+    if top_tier == RiskTier.LOW:
+        return RiskTier.LOW, "Clear / low-risk conditions"
+
+    reasons = [reason for tier, reason in results if tier == top_tier]
+    return top_tier, "; ".join(reasons)
+
+
+def evaluate_checkpoint(
+    sampled: SampledCheckpoint,
+    *,
+    weather: WeatherReading | None,
+    load_weight_lb: int,
+    forecast_available: bool,
+    stale: bool = False,
+) -> CheckpointEvaluation:
+    """Evaluate a sampled route checkpoint against weather and cargo load rules."""
+    has_wx = forecast_available and weather is not None
+    tier, reason = (
+        classify_weather_reading(weather, load_weight_lb)
+        if (has_wx and weather is not None)
+        else (None, None)
+    )
+    return CheckpointEvaluation(
+        index=sampled.index,
+        mile_marker=sampled.mile_marker,
+        segment_miles=sampled.segment_miles,
+        lat=sampled.lat,
+        lon=sampled.lon,
+        elapsed_sec=sampled.elapsed_sec,
+        eta_utc=sampled.eta_utc,
+        local_tz=sampled.local_tz,
+        forecast_available=has_wx,
+        stale=stale if has_wx else False,
+        weather=weather if has_wx else None,
+        risk_level=tier,
+        risk_label=tier.label if tier is not None else None,
+        trigger_reason=reason,
+    )
+
+
+def aggregate_route_metrics(
+    checkpoints: Sequence[CheckpointEvaluation],
+    *,
+    total_distance_miles: float,
+) -> RouteMetrics:
+    """Aggregate mileage by risk tier and compute avg_risk strictly over forecast-covered miles."""
+    tier_miles: dict[RiskTier, float] = dict.fromkeys(RiskTier, 0.0)
+    weighted_risk_sum = 0.0
+
+    for cp in checkpoints:
+        if not cp.forecast_available or cp.risk_level is None:
+            continue
+        tier_miles[cp.risk_level] += cp.segment_miles
+        weighted_risk_sum += int(cp.risk_level) * cp.segment_miles
+
+    covered_miles = sum(tier_miles.values())
+    denom_total = (
+        total_distance_miles
+        if total_distance_miles > 0.0
+        else sum(cp.segment_miles for cp in checkpoints)
+    )
+    coverage_pct = min(100.0, (covered_miles / denom_total) * 100.0) if denom_total > 0.0 else 0.0
+    avg_risk = (weighted_risk_sum / covered_miles) if covered_miles > 0.0 else None
+
+    return RouteMetrics(
+        no_travel_miles=tier_miles[RiskTier.NO_TRAVEL],
+        severe_miles=tier_miles[RiskTier.SEVERE],
+        high_miles=tier_miles[RiskTier.HIGH],
+        moderate_miles=tier_miles[RiskTier.MODERATE],
+        low_miles=tier_miles[RiskTier.LOW],
+        avg_risk=avg_risk,
+        forecast_coverage_pct=coverage_pct,
+    )
+
+
+def _route_sort_key(route: UnrankedRoute) -> tuple[float, float, float, float, int, str]:
+    """Build the 5-level safety-first lexicographic ranking key."""
+    m = route.metrics
+    avg_key = round(m.avg_risk, 4) if m.avg_risk is not None else float("inf")
+    return (
+        round(m.no_travel_miles, 2),
+        round(m.severe_miles, 2),
+        round(m.high_miles, 2),
+        avg_key,
+        route.travel_time_sec,
+        route.route_id,
+    )
+
+
+def rank_routes(candidates: Sequence[UnrankedRoute]) -> tuple[EvaluatedRoute, ...]:
+    """Rank candidate routes lexicographically and tag #1 as recommended."""
+    ordered = sorted(candidates, key=_route_sort_key)
+    return tuple(
+        EvaluatedRoute(
+            route_id=cand.route_id,
+            rank=idx + 1,
+            is_recommended=(idx == 0),
+            is_detour_fallback=cand.is_detour_fallback,
+            label=cand.label,
+            distance_miles=cand.distance_miles,
+            travel_time_sec=cand.travel_time_sec,
+            arrival_utc=cand.arrival_utc,
+            coordinates_lon_lat=cand.coordinates_lon_lat,
+            metrics=cand.metrics,
+            checkpoints=cand.checkpoints,
+        )
+        for idx, cand in enumerate(ordered)
+    )
+
+
+def _short_route_name(label: str) -> str:
+    """Extract concise route prefix such as 'Route A' from a full route label."""
+    return label.split(" (", 1)[0].strip() or label
+
+
+def _compare_primary_factor(best: EvaluatedRoute, runner_up: EvaluatedRoute) -> str:
+    """Explain the exact priority level where Route #1 outperformed Route #2."""
+    b_name = _short_route_name(best.label)
+    s_name = _short_route_name(runner_up.label)
+    bm = best.metrics
+    sm = runner_up.metrics
+
+    if round(bm.no_travel_miles, 2) < round(sm.no_travel_miles, 2):
+        if round(bm.no_travel_miles, 2) == 0.0:
+            return (
+                f"Avoids No Travel hazards (0 mi on {b_name} "
+                f"vs. {sm.no_travel_miles:.0f} mi on {s_name})."
+            )
+        return (
+            f"Fewest No Travel hazard miles ({bm.no_travel_miles:.0f} mi on {b_name} "
+            f"vs. {sm.no_travel_miles:.0f} mi on {s_name})."
+        )
+    if round(bm.severe_miles, 2) < round(sm.severe_miles, 2):
+        return (
+            f"Fewest Severe weather miles ({bm.severe_miles:.0f} mi on {b_name} "
+            f"vs. {sm.severe_miles:.0f} mi on {s_name})."
+        )
+    if round(bm.high_miles, 2) < round(sm.high_miles, 2):
+        return (
+            f"Tied on Severe miles; fewest High-risk miles ({bm.high_miles:.0f} mi on {b_name} "
+            f"vs. {sm.high_miles:.0f} mi on {s_name})."
+        )
+    if (
+        bm.avg_risk is not None
+        and sm.avg_risk is not None
+        and round(bm.avg_risk, 4) < round(sm.avg_risk, 4)
+    ):
+        return (
+            f"Tied on Severe and High miles; lower average risk ({bm.avg_risk:.2f} on {b_name} "
+            f"vs. {sm.avg_risk:.2f} on {s_name})."
+        )
+    if bm.avg_risk is not None and sm.avg_risk is None:
+        return f"Tied on Severe and High miles; {b_name} has available forecast coverage."
+    if runner_up.travel_time_sec > best.travel_time_sec:
+        diff_min = max(1, round((runner_up.travel_time_sec - best.travel_time_sec) / 60))
+        return f"Tied on weather risk; {diff_min} min faster than {s_name}."
+    return f"Tied on weather risk and travel time with {s_name}."
+
+
+def build_recommendation_reason(ranked_routes: Sequence[EvaluatedRoute]) -> str:
+    """Build a human-readable explanation for why the #1 route won."""
+    if not ranked_routes:
+        return "No viable truck routes found."
+    if len(ranked_routes) == 1:
+        return "Only viable truck corridor returned for this trip."
+
+    best = ranked_routes[0]
+    runner_up = ranked_routes[1]
+    reason = _compare_primary_factor(best, runner_up)
+
+    b_cov = best.metrics.forecast_coverage_pct
+    s_cov = runner_up.metrics.forecast_coverage_pct
+    if abs(b_cov - s_cov) > 10.0:
+        b_name = _short_route_name(best.label)
+        s_name = _short_route_name(runner_up.label)
+        reason = (
+            f"{reason} Note: {b_name} forecast coverage is {b_cov:.0f}% "
+            f"vs. {s_cov:.0f}% on {s_name}."
+        )
+    return reason
+
+
+def is_delay_recommended(ranked_routes: Sequence[EvaluatedRoute]) -> bool:
+    """Return True if even the #1 recommended route has No Travel hazard mileage."""
+    return bool(ranked_routes) and round(ranked_routes[0].metrics.no_travel_miles, 2) > 0.0
+
+
+def score_heatmap_series(
+    wind_mph: Sequence[float],
+    rain_in_hr: Sequence[float],
+    snow_in_hr: Sequence[float],
+    *,
+    load_weight_lb: int,
+) -> tuple[int, ...]:
+    """Precompute combined RiskTier integers (1..5) for every hour of a heatmap cell."""
+    return tuple(
+        int(
+            max(
+                classify_wind_risk(wind, load_weight_lb)[0],
+                classify_rain_risk(rain)[0],
+                classify_snow_risk(snow)[0],
+            )
+        )
+        for wind, rain, snow in zip(wind_mph, rain_in_hr, snow_in_hr, strict=True)
+    )
