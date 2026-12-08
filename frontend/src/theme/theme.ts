@@ -8,6 +8,29 @@ export const RISK_COLORS = {
   noTravel: "#7f1d1d",
 } as const;
 
+/** Non-risk map chrome colors; destination uses slate so it never reads as a Severe hazard. */
+export const MAP_UI_COLORS = {
+  selectedRoute: "#0f4c5c",
+  selectedRouteCasing: "#0f172a",
+  unselectedRoute: "#64748b",
+  truckMarker: "#1d4ed8",
+  originPin: "#0f4c5c",
+  destinationPin: "#1e293b",
+  markerStroke: "#ffffff",
+  unforecasted: "#94a3b8",
+  uncoveredBar: "#cbd5e1",
+} as const;
+
+/**
+ * Five-stop display ramps for raw weather layers. They intentionally differ from the risk
+ * palette so a calm 0 mph cell never reads as a "Low risk" green tier.
+ */
+export const WEATHER_SCALE_COLORS = {
+  wind: ["#99f6e4", "#2dd4bf", "#0ea5e9", "#4f46e5", "#7c3aed"],
+  rain: ["#bae6fd", "#38bdf8", "#2563eb", "#7c3aed", "#581c87"],
+  snow: ["#cffafe", "#a5b4fc", "#818cf8", "#6366f1", "#3730a3"],
+} as const;
+
 export interface RiskPalette {
   readonly low: string;
   readonly moderate: string;
