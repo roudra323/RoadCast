@@ -1,0 +1,105 @@
+import { Chip, Paper, Stack, Typography } from "@mui/material";
+import { Marker } from "react-map-gl/maplibre";
+import type { Checkpoint } from "@/features/routes/routes.schema";
+import { formatMileMarker } from "@/utils/formatDistance";
+import { formatDurationSeconds, formatUtcInTimeZone } from "@/utils/formatTime";
+import { getRiskTierColor } from "@/utils/mapLayers";
+import type { TruckSnapshot } from "@/utils/truckInterpolation";
+
+export interface TruckCalloutProps {
+  readonly truck: TruckSnapshot;
+  readonly arrivalUtcIso: string;
+  readonly destinationTz: string;
+}
+
+/** Lifts the callout clear of the 16px-radius WebGL truck disc beneath it. */
+const CALLOUT_OFFSET_PX: [number, number] = [0, -22];
+
+function describeWeather(weather: Checkpoint["weather"]): string {
+  if (!weather) {
+    return "Forecast beyond horizon";
+  }
+  const parts = [`Wind ${weather.wind_mph.toFixed(0)} mph`];
+  if (weather.rain_in_hr >= 0.01) parts.push(`Rain ${weather.rain_in_hr.toFixed(2)} in/h`);
+  if (weather.snow_in_hr >= 0.01) parts.push(`Snow ${weather.snow_in_hr.toFixed(2)} in/h`);
+  return parts.join(" · ");
+}
+
+interface CalloutContent {
+  readonly chipLabel: string;
+  readonly chipColor: string;
+  readonly title: string;
+  readonly detail: string;
+}
+
+function buildContent(truck: TruckSnapshot, arrivalUtcIso: string, destTz: string): CalloutContent {
+  const { checkpoint } = truck;
+  if (truck.status === "arrived") {
+    return {
+      chipLabel: "Arrived",
+      chipColor: "primary.main",
+      title: `Mi ${formatMileMarker(truck.mileMarker)}`,
+      detail: formatUtcInTimeZone(arrivalUtcIso, destTz),
+    };
+  }
+  const weatherLine = describeWeather(checkpoint.weather);
+  if (truck.status === "waiting") {
+    return {
+      chipLabel: `Departs in ${formatDurationSeconds(-truck.secondsFromDeparture)}`,
+      chipColor: getRiskTierColor(null),
+      title: "At origin",
+      detail: weatherLine,
+    };
+  }
+  return {
+    chipLabel: checkpoint.risk_label ?? "No Forecast",
+    chipColor: getRiskTierColor(checkpoint.risk_level),
+    title: `Mi ${formatMileMarker(truck.mileMarker)}`,
+    detail: weatherLine,
+  };
+}
+
+/** Compact status pill pinned above the WebGL truck: risk / waiting / arrived state. */
+export function TruckCallout({ truck, arrivalUtcIso, destinationTz }: TruckCalloutProps) {
+  const content = buildContent(truck, arrivalUtcIso, destinationTz);
+  return (
+    <Marker longitude={truck.lon} latitude={truck.lat} anchor="bottom" offset={CALLOUT_OFFSET_PX}>
+      <Paper
+        role="status"
+        aria-live="off"
+        sx={{
+          pointerEvents: "none",
+          whiteSpace: "nowrap",
+          px: 1,
+          py: 0.5,
+          boxShadow: "0 2px 8px rgba(15, 23, 42, 0.16)",
+        }}
+      >
+        <Stack spacing={0.25}>
+          <Stack direction="row" spacing={0.75} sx={{ alignItems: "center" }}>
+            <Chip
+              size="small"
+              label={content.chipLabel}
+              sx={{
+                height: 18,
+                fontSize: "0.68rem",
+                fontWeight: 700,
+                bgcolor: content.chipColor,
+                color: "common.white",
+              }}
+            />
+            <Typography variant="caption" sx={{ fontWeight: 700, lineHeight: 1.1 }}>
+              {content.title}
+            </Typography>
+          </Stack>
+          <Typography
+            variant="caption"
+            sx={{ fontSize: "0.7rem", color: "text.secondary", lineHeight: 1.2 }}
+          >
+            {content.detail}
+          </Typography>
+        </Stack>
+      </Paper>
+    </Marker>
+  );
+}

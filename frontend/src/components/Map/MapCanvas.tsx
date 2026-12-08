@@ -1,234 +1,172 @@
 import "maplibre-gl/dist/maplibre-gl.css";
 import { Box } from "@mui/material";
-import type { FeatureCollection, LineString, Point } from "geojson";
-import { useMemo } from "react";
-import Map, { Layer, NavigationControl, Source } from "react-map-gl/maplibre";
+import { useEffect, useRef, useState } from "react";
+import Map, { type MapRef, NavigationControl } from "react-map-gl/maplibre";
+import { CheckpointPopup } from "@/components/Map/CheckpointPopup";
+import { CorridorMapLayers } from "@/components/Map/CorridorMapLayers";
+import { EndpointPins } from "@/components/Map/EndpointPins";
+import { type BasemapStyleMode, MapLayerControl } from "@/components/Map/MapLayerControl";
+import { RouteTags } from "@/components/Map/RouteTags";
+import { TruckCallout } from "@/components/Map/TruckCallout";
+import { useCorridorMapData } from "@/components/Map/useCorridorMapData";
+import { type CheckpointFocusRequest, useMapInteraction } from "@/components/Map/useMapInteraction";
 import type { EvaluatedRoute, HeatmapPayload } from "@/features/routes/routes.schema";
-import { RISK_COLORS } from "@/theme/theme";
-import {
-  buildHeatmapGeoJson,
-  getHeatmapPropertyKey,
-  type HeatmapMetric,
-} from "@/utils/heatmapGeoJson";
-import { interpolateTruckPosition } from "@/utils/truckInterpolation";
+import type { HeatmapMetric } from "@/utils/heatmapGeoJson";
+import { CHECKPOINT_LAYER_ID, ROUTE_HIT_LAYER_ID } from "@/utils/mapLayers";
+import { installTruckIcon } from "@/utils/truckIcon";
 
-const DEFAULT_MAP_STYLE = "https://tiles.openfreemap.org/styles/liberty";
+const MAP_STYLE_URLS: Record<BasemapStyleMode, string> = {
+  clean: "https://tiles.openfreemap.org/styles/positron",
+  detailed: "https://tiles.openfreemap.org/styles/liberty",
+};
+const INTERACTIVE_LAYERS = [CHECKPOINT_LAYER_ID, ROUTE_HIT_LAYER_ID];
+const FIT_OPTS = {
+  padding: { top: 72, right: 56, bottom: 160, left: 56 },
+  maxZoom: 11,
+  duration: 700,
+} as const;
+const FOCUS_MIN_ZOOM = 7;
+/** react-map-gl sizes its canvas container via `style`; hoisted so it is not re-created per tick. */
+const FULL_SIZE_MAP_STYLE = { width: "100%", height: "100%" } as const;
+const CONTINENTAL_US_VIEW = { longitude: -98.5795, latitude: 39.8283, zoom: 4 } as const;
 
 export interface MapCanvasProps {
   readonly routes: readonly EvaluatedRoute[];
   readonly selectedRouteId: string | null;
   readonly heatmap: HeatmapPayload | null;
   readonly departureUtcIso: string | null;
+  readonly destinationTz: string;
+  readonly originLabel: string;
+  readonly destinationLabel: string;
   readonly hourIndex: number;
   readonly heatmapMetric: HeatmapMetric;
+  readonly focusRequest: CheckpointFocusRequest | null;
+  readonly onSelectRoute: (routeId: string) => void;
+  readonly onMetricChange: (nextMetric: HeatmapMetric) => void;
 }
 
-export function MapCanvas({
-  routes,
-  selectedRouteId,
-  heatmap,
-  departureUtcIso,
-  hourIndex,
-  heatmapMetric,
-}: MapCanvasProps) {
-  const heatmapGeoJson = useMemo(
-    () => (heatmap && heatmap.status === "ok" ? buildHeatmapGeoJson(heatmap) : null),
-    [heatmap],
-  );
+export function MapCanvas(props: MapCanvasProps) {
+  const { routes, selectedRouteId, heatmap, focusRequest, onSelectRoute } = props;
+  const mapRef = useRef<MapRef | null>(null);
+  const isMapLoadedRef = useRef(false);
+  const [showWeather, setShowWeather] = useState(true);
+  const [basemapStyle, setBasemapStyle] = useState<BasemapStyleMode>("clean");
 
-  const routesGeoJson = useMemo<FeatureCollection<LineString>>(() => {
-    return {
-      type: "FeatureCollection",
-      features: routes.map((route) => ({
-        type: "Feature",
-        geometry: {
-          type: "LineString",
-          coordinates: route.geometry.coordinates.map(([lon, lat]) => [lon, lat]),
-        },
-        properties: {
-          id: route.id,
-          isSelected: route.id === selectedRouteId ? 1 : 0,
-        },
-      })),
-    };
-  }, [routes, selectedRouteId]);
+  const data = useCorridorMapData({
+    routes,
+    selectedRouteId,
+    heatmap,
+    heatmapMetric: props.heatmapMetric,
+    hourIndex: props.hourIndex,
+    departureUtcIso: props.departureUtcIso,
+  });
+  const { corridorBounds, selectedRoute, truckSnapshot } = data;
+  const interaction = useMapInteraction(selectedRoute, onSelectRoute, focusRequest);
 
-  const selectedRoute = useMemo(
-    () => routes.find((route) => route.id === selectedRouteId) ?? routes[0] ?? null,
-    [routes, selectedRouteId],
-  );
-
-  const checkpointsGeoJson = useMemo<FeatureCollection<Point>>(() => {
-    const activeCheckpoints = selectedRoute ? selectedRoute.checkpoints : [];
-    return {
-      type: "FeatureCollection",
-      features: activeCheckpoints.map((cp) => ({
-        type: "Feature",
-        geometry: {
-          type: "Point",
-          coordinates: [cp.lon, cp.lat],
-        },
-        properties: {
-          index: cp.index,
-          riskLevel: cp.risk_level ?? 0,
-        },
-      })),
-    };
-  }, [selectedRoute]);
-
-  const truckGeoJson = useMemo<FeatureCollection<Point> | null>(() => {
-    if (!selectedRoute || !heatmap || !departureUtcIso) {
-      return null;
+  useEffect(() => {
+    if (corridorBounds && isMapLoadedRef.current) {
+      mapRef.current?.fitBounds(corridorBounds, FIT_OPTS);
     }
-    const pos = interpolateTruckPosition({
-      checkpoints: selectedRoute.checkpoints,
-      baseUtcIso: heatmap.base_utc,
-      departureUtcIso,
-      travelTimeSec: selectedRoute.travel_time_sec,
-      hourIndex,
+  }, [corridorBounds]);
+
+  // Imperative camera sync: fly to a hazard checkpoint chosen from the sidebar.
+  const focusCheckpoint = focusRequest
+    ? routes
+        .find((r) => r.id === focusRequest.routeId)
+        ?.checkpoints.find((cp) => cp.index === focusRequest.index)
+    : undefined;
+  const focusLon = focusCheckpoint?.lon;
+  const focusLat = focusCheckpoint?.lat;
+  const focusNonce = focusRequest?.nonce;
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || focusLon === undefined || focusLat === undefined || focusNonce === undefined) {
+      return;
+    }
+    map.flyTo({
+      center: [focusLon, focusLat],
+      zoom: Math.max(map.getZoom(), FOCUS_MIN_ZOOM),
+      duration: 900,
     });
-    if (!pos) {
-      return null;
-    }
-    return {
-      type: "FeatureCollection",
-      features: [
-        {
-          type: "Feature",
-          geometry: {
-            type: "Point",
-            coordinates: [pos.lon, pos.lat],
-          },
-          properties: {},
-        },
-      ],
-    };
-  }, [selectedRoute, heatmap, departureUtcIso, hourIndex]);
+  }, [focusLon, focusLat, focusNonce]);
 
-  const activePropertyKey = getHeatmapPropertyKey(heatmapMetric, hourIndex);
+  const handleLoad = () => {
+    isMapLoadedRef.current = true;
+    const map = mapRef.current?.getMap();
+    if (map) installTruckIcon(map);
+    if (corridorBounds) {
+      mapRef.current?.fitBounds(corridorBounds, { ...FIT_OPTS, duration: 0 });
+    }
+  };
 
   return (
     <Box sx={{ position: "relative", width: "100%", height: "100%" }}>
       <Map
-        initialViewState={{
-          longitude: -98.5795,
-          latitude: 39.8283,
-          zoom: 4,
-        }}
-        mapStyle={DEFAULT_MAP_STYLE}
-        style={{ width: "100%", height: "100%" }}
+        ref={mapRef}
+        initialViewState={{ ...CONTINENTAL_US_VIEW, pitch: 0, bearing: 0 }}
+        maxPitch={0}
+        dragRotate={false}
+        pitchWithRotate={false}
+        touchPitch={false}
+        mapStyle={MAP_STYLE_URLS[basemapStyle]}
+        style={FULL_SIZE_MAP_STYLE}
+        interactiveLayerIds={INTERACTIVE_LAYERS}
+        cursor={interaction.isHoveringFeature ? "pointer" : "grab"}
+        onLoad={handleLoad}
+        onMouseMove={interaction.handleMouseMove}
+        onMouseLeave={interaction.handleMouseLeave}
+        onClick={interaction.handleClick}
       >
-        <NavigationControl position="top-right" />
+        <NavigationControl position="top-right" showCompass={false} />
 
-        {heatmapGeoJson ? (
-          <Source id="corridor-weather" type="geojson" data={heatmapGeoJson}>
-            <Layer
-              id="corridor-weather-cells"
-              type="circle"
-              paint={{
-                "circle-radius": ["interpolate", ["linear"], ["zoom"], 3, 14, 6, 28, 9, 48],
-                "circle-blur": 0.85,
-                "circle-opacity": 0.35,
-                "circle-color":
-                  heatmapMetric === "risk"
-                    ? [
-                        "match",
-                        ["get", activePropertyKey],
-                        1,
-                        RISK_COLORS.low,
-                        2,
-                        RISK_COLORS.moderate,
-                        3,
-                        RISK_COLORS.high,
-                        4,
-                        RISK_COLORS.severe,
-                        5,
-                        RISK_COLORS.noTravel,
-                        RISK_COLORS.low,
-                      ]
-                    : [
-                        "interpolate",
-                        ["linear"],
-                        ["get", activePropertyKey],
-                        0,
-                        RISK_COLORS.low,
-                        25,
-                        RISK_COLORS.moderate,
-                        40,
-                        RISK_COLORS.high,
-                        55,
-                        RISK_COLORS.noTravel,
-                      ],
-              }}
-            />
-          </Source>
+        <CorridorMapLayers
+          showWeather={showWeather}
+          heatmapGeoJson={data.heatmapGeoJson}
+          heatmapPaint={data.heatmapPaint}
+          routesGeoJson={data.routesGeoJson}
+          selectedRouteRiskGeoJson={data.selectedRouteRiskGeoJson}
+          checkpointsGeoJson={data.checkpointsGeoJson}
+          truckGeoJson={data.truckGeoJson}
+        />
+
+        <RouteTags
+          tags={data.routeTags}
+          selectedRouteId={selectedRoute?.id ?? null}
+          onSelectRoute={onSelectRoute}
+        />
+        <EndpointPins
+          originCoord={data.originCoord}
+          destCoord={data.destCoord}
+          originLabel={props.originLabel}
+          destinationLabel={props.destinationLabel}
+        />
+
+        {truckSnapshot && selectedRoute ? (
+          <TruckCallout
+            truck={truckSnapshot}
+            arrivalUtcIso={selectedRoute.arrival_utc}
+            destinationTz={props.destinationTz}
+          />
         ) : null}
 
-        <Source id="truck-routes" type="geojson" data={routesGeoJson}>
-          <Layer
-            id="truck-routes-unselected"
-            type="line"
-            filter={["==", ["get", "isSelected"], 0]}
-            paint={{
-              "line-color": "#64748b",
-              "line-width": 3,
-              "line-dasharray": [2, 2],
-              "line-opacity": 0.75,
-            }}
+        {interaction.popupCheckpoint ? (
+          <CheckpointPopup
+            checkpoint={interaction.popupCheckpoint}
+            isPinned={interaction.isPinned}
+            onClose={interaction.clearPinned}
           />
-          <Layer
-            id="truck-routes-selected"
-            type="line"
-            filter={["==", ["get", "isSelected"], 1]}
-            paint={{
-              "line-color": "#0f4c5c",
-              "line-width": 5,
-            }}
-          />
-        </Source>
-
-        <Source id="route-checkpoints" type="geojson" data={checkpointsGeoJson}>
-          <Layer
-            id="route-checkpoints-circles"
-            type="circle"
-            paint={{
-              "circle-radius": 5,
-              "circle-stroke-width": 1.5,
-              "circle-stroke-color": "#ffffff",
-              "circle-color": [
-                "match",
-                ["get", "riskLevel"],
-                1,
-                RISK_COLORS.low,
-                2,
-                RISK_COLORS.moderate,
-                3,
-                RISK_COLORS.high,
-                4,
-                RISK_COLORS.severe,
-                5,
-                RISK_COLORS.noTravel,
-                "#94a3b8",
-              ],
-            }}
-          />
-        </Source>
-
-        {truckGeoJson ? (
-          <Source id="synced-truck" type="geojson" data={truckGeoJson}>
-            <Layer
-              id="synced-truck-marker"
-              type="circle"
-              paint={{
-                "circle-radius": 8,
-                "circle-color": "#1d4ed8",
-                "circle-stroke-width": 2.5,
-                "circle-stroke-color": "#ffffff",
-              }}
-            />
-          </Source>
         ) : null}
       </Map>
+
+      <MapLayerControl
+        metric={props.heatmapMetric}
+        showWeather={showWeather}
+        basemapStyle={basemapStyle}
+        disabled={!heatmap || heatmap.status !== "ok"}
+        onMetricChange={props.onMetricChange}
+        onToggleWeather={() => setShowWeather((prev) => !prev)}
+        onBasemapChange={setBasemapStyle}
+      />
     </Box>
   );
 }
