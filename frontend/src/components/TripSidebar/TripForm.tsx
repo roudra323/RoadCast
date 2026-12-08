@@ -2,7 +2,7 @@ import CalendarMonthOutlinedIcon from "@mui/icons-material/CalendarMonthOutlined
 import { Button, Chip, InputAdornment, Paper, Stack, TextField, Typography } from "@mui/material";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { DateTimePicker } from "@mui/x-date-pickers/DateTimePicker";
-import { useMemo } from "react";
+import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { LocationField } from "@/components/TripSidebar/LocationField";
 import { IntervalToggleField, TripModeSwitches } from "@/components/TripSidebar/TripOptionFields";
@@ -21,6 +21,8 @@ import {
 } from "@/utils/formatTime";
 
 export interface TripFormProps {
+  /** Last analyzed trip; seeds the form so a remount never reverts to the LA → Denver defaults. */
+  readonly initialTrip: AnalyzeRouteRequest | null;
   readonly isSubmitting: boolean;
   readonly onSubmitTrip: (payload: AnalyzeRouteRequest) => void;
 }
@@ -49,8 +51,8 @@ function buildDefaultFormValues(): AnalyzeRouteRequest {
   };
 }
 
-export function TripForm({ isSubmitting, onSubmitTrip }: TripFormProps) {
-  const defaultValues = useMemo(buildDefaultFormValues, []);
+export function TripForm({ initialTrip, isSubmitting, onSubmitTrip }: TripFormProps) {
+  const [defaultValues] = useState(() => initialTrip ?? buildDefaultFormValues());
   const {
     control,
     handleSubmit,
