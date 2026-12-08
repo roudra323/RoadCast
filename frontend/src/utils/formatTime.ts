@@ -163,10 +163,13 @@ export function formatDurationSeconds(totalSeconds: number): string {
   return `${hours}h ${String(minutes).padStart(2, "0")}m`;
 }
 
-/** `19560` -> `"+5h 26m"`, `-600` -> `"−10m"` (true minus sign). */
+/** `19560` -> `"+5h 26m"`, `-600` -> `"−10m"` (true minus sign), under a minute -> `"±0m"`. */
 export function formatSignedDurationSeconds(deltaSeconds: number): string {
-  const sign = deltaSeconds < 0 ? "−" : "+";
-  return `${sign}${formatDurationSeconds(Math.abs(deltaSeconds))}`;
+  const magnitude = formatDurationSeconds(Math.abs(deltaSeconds));
+  if (magnitude === "0m") {
+    return "±0m";
+  }
+  return `${deltaSeconds < 0 ? "−" : "+"}${magnitude}`;
 }
 
 /** `"2026-12-08T12:45"` -> `"Dec 8, 12:45 PM"`; the raw origin wall clock is never re-zoned. */

@@ -34,7 +34,7 @@ describe("formatTime utilities", () => {
   it("formats signed route deltas with a true minus sign", () => {
     expect(formatSignedDurationSeconds(19_560)).toBe("+5h 26m");
     expect(formatSignedDurationSeconds(-600)).toBe("\u221210m");
-    expect(formatSignedDurationSeconds(0)).toBe("+0m");
+    expect(formatSignedDurationSeconds(0)).toBe("±0m");
   });
 
   it("formats raw departure wall clocks without re-zoning them", () => {
