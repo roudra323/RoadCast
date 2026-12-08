@@ -1,4 +1,5 @@
-import { Alert, Stack } from "@mui/material";
+import { Alert, AlertTitle, Stack } from "@mui/material";
+import type { ErrorPresentation } from "@/utils/errorPresentation";
 
 export interface AdvisoryBannerProps {
   readonly demoStormActive: boolean;
@@ -6,7 +7,7 @@ export interface AdvisoryBannerProps {
   readonly staleWeatherUsed: boolean;
   readonly heatmapUnavailable: boolean;
   readonly routeNotice: string | null;
-  readonly errorMessage: string | null;
+  readonly error: ErrorPresentation | null;
 }
 
 export function AdvisoryBanner({
@@ -15,7 +16,7 @@ export function AdvisoryBanner({
   staleWeatherUsed,
   heatmapUnavailable,
   routeNotice,
-  errorMessage,
+  error,
 }: AdvisoryBannerProps) {
   if (
     !demoStormActive &&
@@ -23,7 +24,7 @@ export function AdvisoryBanner({
     !staleWeatherUsed &&
     !heatmapUnavailable &&
     !routeNotice &&
-    !errorMessage
+    !error
   ) {
     return null;
   }
@@ -54,7 +55,12 @@ export function AdvisoryBanner({
         </Alert>
       ) : null}
       {routeNotice ? <Alert severity="info">{routeNotice}</Alert> : null}
-      {errorMessage ? <Alert severity="error">{errorMessage}</Alert> : null}
+      {error ? (
+        <Alert severity={error.severity}>
+          <AlertTitle sx={{ mb: 0.25 }}>{error.title}</AlertTitle>
+          {error.message}
+        </Alert>
+      ) : null}
     </Stack>
   );
 }

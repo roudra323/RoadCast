@@ -7,6 +7,7 @@ import utc from "dayjs/plugin/utc";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "@/App";
+import { Toaster } from "@/components/Toaster/Toaster";
 import { queryClient } from "@/lib/queryClient";
 import { appTheme } from "@/theme/theme";
 
@@ -24,6 +25,7 @@ createRoot(rootElement).render(
         <LocalizationProvider dateAdapter={AdapterDayjs}>
           <CssBaseline />
           <App />
+          <Toaster />
         </LocalizationProvider>
       </ThemeProvider>
     </QueryClientProvider>

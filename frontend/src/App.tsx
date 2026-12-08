@@ -10,6 +10,7 @@ import { TripSidebarPanel } from "@/components/TripSidebar/TripSidebarPanel";
 import { useRouteAnalysisQuery } from "@/features/routes/routes.hook";
 import type { AnalyzeRouteRequest, RiskLevel } from "@/features/routes/routes.schema";
 import { usePlayback } from "@/hooks/usePlayback";
+import { describeError } from "@/utils/errorPresentation";
 import type { HeatmapMetric } from "@/utils/heatmapGeoJson";
 import {
   clampHourIndex,
@@ -72,8 +73,8 @@ export function App() {
       selectedRouteId={selectedRoute?.id ?? null}
       isFetching={routeQuery.isFetching}
       isShowingPreviousResults={routeQuery.isPlaceholderData}
-      errorMessage={routeQuery.error?.message ?? null}
-      isFormOpen={isFormOpen}
+      error={routeQuery.error ? describeError(routeQuery.error) : null}
+      isFormOpen={isFormOpen || routeQuery.isError}
       onFormOpenChange={setIsFormOpen}
       onSubmitTrip={handleSubmitTrip}
       onSelectRoute={setUserSelectedRouteId}

@@ -30,6 +30,21 @@ export class ApiError extends Error {
   }
 }
 
+function fallbackCodeFor(status: number | null): string {
+  if (status === 429) return "rate_limited";
+  if (status !== null && status >= 500) return "internal_error";
+  if (status !== null) return "api_error";
+  return "network_error";
+}
+
+function fallbackMessageFor(status: number | null, axiosCode: string | undefined): string {
+  if (axiosCode === "ECONNABORTED") {
+    return "The request timed out while waiting for the server.";
+  }
+  if (status === null) return "No response from the RoadCast API server.";
+  return `The server answered with HTTP ${status}.`;
+}
+
 const rawBaseUrl = import.meta.env.VITE_API_BASE_URL?.trim();
 const API_BASE_URL = rawBaseUrl && rawBaseUrl.length > 0 ? rawBaseUrl : "http://localhost:8000";
 
@@ -61,15 +76,10 @@ apiClient.interceptors.response.use(
         );
       }
 
-      const fallbackMessage =
-        error.code === "ECONNABORTED"
-          ? "Request timed out while waiting for route weather analysis."
-          : error.message || "Unable to reach the RoadCast API.";
-
       return Promise.reject(
-        new ApiError(fallbackMessage, {
+        new ApiError(fallbackMessageFor(status, error.code), {
           status,
-          code: status === 429 ? "rate_limited" : "network_error",
+          code: fallbackCodeFor(status),
         }),
       );
     }

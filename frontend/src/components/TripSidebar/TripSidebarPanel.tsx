@@ -8,6 +8,7 @@ import type {
   AnalyzeRouteResponse,
   RiskLevel,
 } from "@/features/routes/routes.schema";
+import type { ErrorPresentation } from "@/utils/errorPresentation";
 
 export const SIDEBAR_WIDTH_PX = 400;
 /** Brand mark served from `public/`; the same file is the favicon. */
@@ -20,7 +21,7 @@ export interface TripSidebarPanelProps {
   readonly selectedRouteId: string | null;
   readonly isFetching: boolean;
   readonly isShowingPreviousResults: boolean;
-  readonly errorMessage: string | null;
+  readonly error: ErrorPresentation | null;
   /** Lifted to App so the drawer/docked swap at the `md` breakpoint cannot reset it. */
   readonly isFormOpen: boolean;
   readonly onFormOpenChange: (isOpen: boolean) => void;
@@ -88,7 +89,7 @@ export function TripSidebarPanel(props: TripSidebarPanelProps) {
           staleWeatherUsed={Boolean(response?.meta.stale_weather_used)}
           heatmapUnavailable={response?.heatmap.status === "temporarily_unavailable"}
           routeNotice={response?.meta.route_notice ?? null}
-          errorMessage={props.errorMessage}
+          error={props.error}
         />
 
         <RouteSummaryList
