@@ -2,12 +2,21 @@
 
 from __future__ import annotations
 
+import httpx
 import pytest
+from django.core.cache import cache
+from django.test import override_settings
 from rest_framework import status
 from rest_framework.test import APIClient
 
 from routing.api.exceptions import UpstreamServiceError, UpstreamTimeoutError, api_exception_handler
 from routing.api.serializers import AnalyzeRouteRequestSerializer
+
+
+@pytest.fixture(autouse=True)
+def _clear_django_cache() -> None:
+    """Ensure every API test starts with a clean Django cache."""
+    cache.clear()
 
 
 def _valid_analyze_payload() -> dict[str, object]:
@@ -78,6 +87,96 @@ def test_geocode_endpoint_rejects_missing_query() -> None:
     body = response.json()
     assert body["error"]["code"] == "validation_error"
     assert "q" in body["error"]["details"]
+
+
+@override_settings(TOMTOM_API_KEY="secret-test-tomtom-key")
+def test_geocode_endpoint_returns_timezone_enriched_matches_and_caches(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """GET /api/geocode enriches TomTom matches with offline timezones and caches repeats."""
+    call_count = 0
+
+    def _fake_get(
+        _self: httpx.Client,
+        url: str,
+        *,
+        params: dict[str, str],
+    ) -> httpx.Response:
+        nonlocal call_count
+        call_count += 1
+        assert "Denver" in url
+        assert params["key"] == "secret-test-tomtom-key"
+        return httpx.Response(
+            status_code=200,
+            json={
+                "results": [
+                    {
+                        "address": {
+                            "freeformAddress": "Denver, CO",
+                            "country": "United States",
+                        },
+                        "position": {"lat": 39.738453, "lon": -104.984853},
+                    },
+                    {
+                        "address": {
+                            "freeformAddress": "Denver, CO",
+                            "country": "United States",
+                        },
+                        "position": {"lat": 39.738453, "lon": -104.984853},
+                    },
+                ],
+            },
+        )
+
+    monkeypatch.setattr(httpx.Client, "get", _fake_get)
+    client = APIClient()
+
+    first = client.get("/api/geocode", {"q": "Denver"})
+    second = client.get("/api/geocode", {"q": "Denver"})
+
+    assert first.status_code == status.HTTP_200_OK
+    assert second.status_code == status.HTTP_200_OK
+    assert call_count == 1
+    assert first.json() == {
+        "results": [
+            {
+                "label": "Denver, CO, United States",
+                "lat": 39.738453,
+                "lon": -104.984853,
+                "timezone": "America/Denver",
+            },
+        ],
+    }
+
+
+@override_settings(TOMTOM_API_KEY="secret-test-tomtom-key")
+def test_geocode_endpoint_handles_timeout_and_upstream_error_without_leaking_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Timeouts map to 504, upstream failures map to 502, and API keys never appear in errors."""
+
+    def _raise_timeout(_self: httpx.Client, url: str, *, params: dict[str, str]) -> httpx.Response:
+        req = httpx.Request("GET", f"{url}?key={params['key']}")
+        raise httpx.ReadTimeout("timed out", request=req)
+
+    monkeypatch.setattr(httpx.Client, "get", _raise_timeout)
+    client = APIClient()
+    timeout_res = client.get("/api/geocode", {"q": "Denver"})
+
+    assert timeout_res.status_code == status.HTTP_504_GATEWAY_TIMEOUT
+    assert timeout_res.json()["error"]["code"] == "upstream_timeout"
+    assert "secret-test-tomtom-key" not in timeout_res.content.decode("utf-8")
+
+    def _return_500(_self: httpx.Client, url: str, *, params: dict[str, str]) -> httpx.Response:
+        req = httpx.Request("GET", f"{url}?key={params['key']}")
+        return httpx.Response(status_code=500, request=req)
+
+    monkeypatch.setattr(httpx.Client, "get", _return_500)
+    error_res = client.get("/api/geocode", {"q": "Chicago"})
+
+    assert error_res.status_code == status.HTTP_502_BAD_GATEWAY
+    assert error_res.json()["error"]["code"] == "upstream_error"
+    assert "secret-test-tomtom-key" not in error_res.content.decode("utf-8")
 
 
 def test_exception_handler_maps_upstream_errors_to_502_and_504() -> None:
