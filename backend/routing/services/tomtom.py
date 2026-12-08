@@ -16,13 +16,22 @@ from routing.api.exceptions import (
     UpstreamTimeoutError,
 )
 from routing.services.timezones import resolve_timezone
+from routing.services.tomtom_routing import compute_gross_weight_kg, fetch_truck_routes
 from routing.types import GeocodeMatch
+
+__all__ = [
+    "coerce_coord",
+    "compute_gross_weight_kg",
+    "fetch_truck_routes",
+    "get_tomtom_api_key",
+    "search_places",
+]
 
 TOMTOM_SEARCH_BASE_URL: Final[str] = "https://api.tomtom.com/search/2/search"
 GEOCODE_RESULT_LIMIT: Final[int] = 6
 
 
-def _get_api_key() -> str:
+def get_tomtom_api_key() -> str:
     """Return the configured TomTom API key or raise UpstreamServiceError."""
     api_key = str(getattr(settings, "TOMTOM_API_KEY", "")).strip()
     if not api_key:
@@ -37,7 +46,7 @@ def _geocode_cache_key(normalized_query: str) -> str:
     return f"geocode:v1:{digest}"
 
 
-def _coerce_coord(value: object) -> float | None:
+def coerce_coord(value: object) -> float | None:
     """Safely parse a numeric coordinate while rejecting booleans and non-numbers."""
     if isinstance(value, bool) or not isinstance(value, int | float):
         return None
@@ -71,8 +80,8 @@ def _parse_single_result(item: object) -> GeocodeMatch | None:
     if not isinstance(address, dict) or not isinstance(position, dict):
         return None
 
-    lat = _coerce_coord(position.get("lat"))
-    lon = _coerce_coord(position.get("lon"))
+    lat = coerce_coord(position.get("lat"))
+    lon = coerce_coord(position.get("lon"))
     if lat is None or lon is None or not (-90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0):
         return None
 
@@ -164,7 +173,7 @@ def search_places(query: str) -> tuple[GeocodeMatch, ...]:
     if isinstance(cached, list | tuple) and all(isinstance(m, GeocodeMatch) for m in cached):
         return tuple(cached)
 
-    api_key = _get_api_key()
+    api_key = get_tomtom_api_key()
     payload = _fetch_tomtom_search_payload(cleaned, api_key)
     matches = _parse_search_results(payload)
     ttl_sec = int(getattr(settings, "GEOCODE_CACHE_TTL_SEC", 3600))
