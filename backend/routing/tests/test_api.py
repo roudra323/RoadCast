@@ -107,6 +107,7 @@ def test_geocode_endpoint_returns_timezone_enriched_matches_and_caches(
         *,
         params: dict[str, str],
     ) -> httpx.Response:
+        """Stand in for TomTom geocoding: count calls and return one Denver match."""
         nonlocal call_count
         call_count += 1
         assert "Denver" in url
@@ -161,6 +162,7 @@ def test_geocode_endpoint_handles_timeout_and_upstream_error_without_leaking_key
     """Timeouts map to 504, upstream failures map to 502, and API keys never appear in errors."""
 
     def _raise_timeout(_self: httpx.Client, url: str, *, params: dict[str, str]) -> httpx.Response:
+        """Simulate a TomTom read timeout for the geocode request."""
         req = httpx.Request("GET", f"{url}?key={params['key']}")
         raise httpx.ReadTimeout("timed out", request=req)
 
@@ -173,6 +175,7 @@ def test_geocode_endpoint_handles_timeout_and_upstream_error_without_leaking_key
     assert "secret-test-tomtom-key" not in timeout_res.content.decode("utf-8")
 
     def _return_500(_self: httpx.Client, url: str, *, params: dict[str, str]) -> httpx.Response:
+        """Simulate TomTom answering with HTTP 500."""
         req = httpx.Request("GET", f"{url}?key={params['key']}")
         return httpx.Response(status_code=500, request=req)
 
@@ -305,6 +308,7 @@ def test_analyze_endpoint_end_to_end_cache_and_demo_storm_isolation(
     base_ts = int(depart_la.astimezone(UTC).replace(minute=0, second=0, microsecond=0).timestamp())
 
     def _fake_get(_self: httpx.Client, url: str, *, params: dict[str, str]) -> httpx.Response:
+        """Route TomTom calls to three mock routes and Open-Meteo calls to calm weather."""
         if "tomtom.com" in url:
             return httpx.Response(200, json=_mock_tomtom_three_routes())
         coord_count = len(params["latitude"].split(","))

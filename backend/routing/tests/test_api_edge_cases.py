@@ -135,6 +135,7 @@ def test_departure_beyond_seven_day_horizon_is_rejected_before_upstream_calls(
     """Too-far departures fail fast without spending TomTom or Open-Meteo quota."""
 
     def _no_network(*_args: object, **_kwargs: object) -> httpx.Response:
+        """Fail the test if any upstream HTTP request is attempted."""
         pytest.fail("no upstream request expected")
 
     monkeypatch.setattr(httpx.Client, "get", _no_network)
@@ -214,6 +215,7 @@ def test_unexpected_crash_returns_json_internal_error(monkeypatch: pytest.Monkey
     """A bug inside a view is a JSON 500 internal_error, never Django's HTML page or a traceback."""
 
     def _boom(_query: str) -> object:
+        """Raise an unexpected error whose text must never reach the client."""
         msg = "secret internals"
         raise RuntimeError(msg)
 

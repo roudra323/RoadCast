@@ -74,6 +74,7 @@ def _install(monkeypatch: pytest.MonkeyPatch, tomtom: Responder, meteo: Responde
     calls: list[str] = []
 
     def _fake_get(_self: httpx.Client, url: str, *, params: dict[str, str]) -> httpx.Response:
+        """Record each URL and send it to the TomTom or Open-Meteo responder."""
         calls.append(url)
         return tomtom(url, params) if "tomtom.com" in url else meteo(url, params)
 
@@ -82,6 +83,7 @@ def _install(monkeypatch: pytest.MonkeyPatch, tomtom: Responder, meteo: Responde
 
 
 def _calm_meteo(base_ts: int, **kwargs: float) -> Responder:
+    """Return a responder that serves the same weather for every requested coordinate."""
     return lambda _url, params: httpx.Response(
         200,
         json=_weather(base_ts, len(params["latitude"].split(",")), **kwargs),  # type: ignore[arg-type]
@@ -89,6 +91,7 @@ def _calm_meteo(base_ts: int, **kwargs: float) -> Responder:
 
 
 def _post(departure_local: str, **overrides: object) -> httpx.Response:
+    """POST a short LA to Pasadena analyze request, with optional field overrides."""
     payload: dict[str, object] = {
         "origin": {"lat": 34.0522, "lon": -118.2437, "label": "Los Angeles, CA"},
         "destination": {"lat": 34.1478, "lon": -118.1445, "label": "Pasadena, CA"},
@@ -197,6 +200,7 @@ def test_total_weather_outage_without_cache_is_a_clean_504(
     departure_local, _base_ts = _departure()
 
     def _timeout(_url: str, _params: dict[str, str]) -> httpx.Response:
+        """Simulate Open-Meteo timing out."""
         raise httpx.ReadTimeout("weather down")
 
     _install(

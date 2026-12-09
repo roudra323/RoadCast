@@ -80,6 +80,7 @@ def test_single_coord_dict_and_multi_coord_list_sum_rain_and_showers(
         *,
         params: dict[str, str],
     ) -> httpx.Response:
+        """Record each batch size and return Open-Meteo data for every coordinate."""
         coords = params["latitude"].split(",")
         calls.append(len(coords))
         if len(coords) == 1:
@@ -137,6 +138,7 @@ def test_unit_contract_mismatch_fails_loudly_even_with_stale_cache(
         *,
         params: dict[str, str],
     ) -> httpx.Response:
+        """Return a payload whose units are not the ones requested."""
         assert "wind_speed_unit" in params
         return httpx.Response(
             200,
@@ -184,6 +186,7 @@ def test_cache_fresh_hit_and_stale_fallback_on_429(monkeypatch: pytest.MonkeyPat
     calls = 0
 
     def _ok_get(_self: httpx.Client, _url: str, *, params: dict[str, str]) -> httpx.Response:
+        """Count calls and return one good forecast with 18 mph wind."""
         nonlocal calls
         calls += 1
         assert "latitude" in params
@@ -206,6 +209,7 @@ def test_cache_fresh_hit_and_stale_fallback_on_429(monkeypatch: pytest.MonkeyPat
     cache.set(_cell_cache_key(cell), old_entry, timeout=21_600)
 
     def _rate_limited(_self: httpx.Client, _url: str, *, params: dict[str, str]) -> httpx.Response:
+        """Simulate Open-Meteo rate limiting with HTTP 429."""
         assert "latitude" in params
         return httpx.Response(429)
 
@@ -228,6 +232,7 @@ def test_rolling_quota_guard_prioritizes_checkpoints_and_marks_heatmap_unavailab
     dispatched_lats: list[str] = []
 
     def _fake_get(_self: httpx.Client, _url: str, *, params: dict[str, str]) -> httpx.Response:
+        """Record requested latitudes and return one forecast per coordinate."""
         dispatched_lats.extend(params["latitude"].split(","))
         items = [_make_open_meteo_item(base_ts) for _ in params["latitude"].split(",")]
         return httpx.Response(200, json=items[0] if len(items) == 1 else items)

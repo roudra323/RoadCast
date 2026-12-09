@@ -42,6 +42,7 @@ UNITS = {
 def _metrics(
     *, severe: float = 0.0, avg: float | None = 1.0, coverage: float = 100.0
 ) -> RouteMetrics:
+    """Build route metrics with only the fields these ranking tests vary."""
     return RouteMetrics(
         no_travel_miles=0.0,
         severe_miles=severe,
@@ -54,6 +55,7 @@ def _metrics(
 
 
 def _route(route_id: str, travel_sec: int, metrics: RouteMetrics) -> UnrankedRoute:
+    """Build an unranked two-point route with the given id, travel time and metrics."""
     return UnrankedRoute(
         route_id=route_id,
         is_detour_fallback=False,
@@ -136,6 +138,7 @@ def test_classify_weather_reading_edges(reading: WeatherReading, expected: RiskT
 
 
 def _cell_payload(wind: list[object], rain: list[object]) -> dict[str, object]:
+    """Build an Open-Meteo cell payload from per-hour wind and rain lists."""
     hours = len(wind)
     return {
         "hourly_units": UNITS,
@@ -186,6 +189,7 @@ def test_weather_parser_rejects_non_physical_values(wind: list[object], rain: li
 
 
 def _forecast(hours: int) -> HourlyCellForecast:
+    """Build an hourly cell forecast starting at departure, with wind rising 1 mph per hour."""
     base = int(DEPART.timestamp())
     return HourlyCellForecast(
         lat_cell=34.0,

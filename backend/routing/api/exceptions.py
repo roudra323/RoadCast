@@ -26,6 +26,7 @@ class DomainError(Exception):
     error_code: str = "domain_error"
 
     def __init__(self, message: str, *, code: str | None = None) -> None:
+        """Store the user-facing message and, when given, a more specific error code."""
         super().__init__(message)
         self.message = message
         if code is not None:

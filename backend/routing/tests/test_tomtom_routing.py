@@ -25,10 +25,12 @@ def _clear_route_cache() -> None:
 
 
 def _origin_la() -> LocationInput:
+    """Los Angeles origin used by the routing tests."""
     return LocationInput(lat=34.0522, lon=-118.2437, label="Los Angeles, CA")
 
 
 def _dest_denver() -> LocationInput:
+    """Denver destination used by the routing tests."""
     return LocationInput(lat=39.7392, lon=-104.9903, label="Denver, CO")
 
 
@@ -72,6 +74,7 @@ def _build_route_json(
 
 
 def _north_corridor() -> list[tuple[float, float]]:
+    """Polyline (lat, lon) for a northern LA to Denver corridor."""
     return [
         (34.05, -118.24),
         (35.80, -115.20),
@@ -82,6 +85,7 @@ def _north_corridor() -> list[tuple[float, float]]:
 
 
 def _south_corridor() -> list[tuple[float, float]]:
+    """Polyline (lat, lon) for a southern LA to Denver corridor."""
     return [
         (34.05, -118.24),
         (34.40, -114.30),
@@ -92,6 +96,7 @@ def _south_corridor() -> list[tuple[float, float]]:
 
 
 def _far_north_detour() -> list[tuple[float, float]]:
+    """Polyline (lat, lon) for a long northern detour, used as the forced third route."""
     return [
         (34.05, -118.24),
         (37.80, -116.50),
@@ -115,6 +120,7 @@ def test_exact_weight_route_caching_and_multi_leg_dedupe(
     observed_weights: list[str] = []
 
     def _fake_get(_self: httpx.Client, _url: str, *, params: dict[str, str]) -> httpx.Response:
+        """Check the truck request parameters, record the weight, and return one route."""
         observed_weights.append(params["vehicleWeight"])
         assert params["travelMode"] == "truck"
         assert params["vehicleCommercial"] == "true"
@@ -189,6 +195,7 @@ def test_via_waypoint_detour_fallback_accepts_fast_distinct_and_rejects_slow_cor
     detour_travel_sec = 65_000
 
     def _fake_get(_self: httpx.Client, url: str, *, params: dict[str, str]) -> httpx.Response:
+        """Return two alternatives first, then the forced detour on the follow-up request."""
         if params["maxAlternatives"] == "2":
             return httpx.Response(
                 200,
@@ -248,6 +255,7 @@ def test_routing_errors_never_leak_api_key(monkeypatch: pytest.MonkeyPatch) -> N
     depart = datetime.now(tz=UTC) + timedelta(hours=1)
 
     def _timeout(_self: httpx.Client, url: str, *, params: dict[str, str]) -> httpx.Response:
+        """Simulate a TomTom read timeout."""
         req = httpx.Request("GET", f"{url}?key={params['key']}")
         raise httpx.ReadTimeout("timeout", request=req)
 
@@ -262,6 +270,7 @@ def test_routing_errors_never_leak_api_key(monkeypatch: pytest.MonkeyPatch) -> N
     assert "secret-test-tomtom-key" not in str(timeout_exc.value)
 
     def _rate_limit(_self: httpx.Client, _url: str, *, params: dict[str, str]) -> httpx.Response:
+        """Simulate TomTom rate limiting with HTTP 429."""
         assert "key" in params
         return httpx.Response(429)
 
@@ -276,6 +285,7 @@ def test_routing_errors_never_leak_api_key(monkeypatch: pytest.MonkeyPatch) -> N
     assert "secret-test-tomtom-key" not in str(rate_exc.value)
 
     def _bad_status(_self: httpx.Client, _url: str, *, params: dict[str, str]) -> httpx.Response:
+        """Simulate TomTom being unavailable with HTTP 503."""
         assert "key" in params
         return httpx.Response(503)
 
