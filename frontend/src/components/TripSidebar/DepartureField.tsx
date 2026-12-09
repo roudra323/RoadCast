@@ -11,6 +11,7 @@ import {
   parseDepartureLocal,
 } from "@/utils/formatTime";
 import { getDepartureWindow, MAX_DEPARTURE_HORIZON_DAYS } from "@/utils/tripConstraints";
+import { hiddenScrollbarSx } from "@/theme/scrollbar";
 
 export interface DepartureFieldProps {
   readonly control: Control<TripFormValues>;
@@ -21,10 +22,7 @@ export interface DepartureFieldProps {
 
 // The hour, minute and AM/PM lists still scroll (wheel, touch, keyboard); only the bars are hidden.
 const HIDDEN_SCROLLBAR_SX = {
-  "& .MuiMultiSectionDigitalClockSection-root": {
-    scrollbarWidth: "none",
-    "&::-webkit-scrollbar": { display: "none" },
-  },
+  "& .MuiMultiSectionDigitalClockSection-root": hiddenScrollbarSx,
 } as const;
 
 const PICKER_OPEN_STEP_MIN = 15;

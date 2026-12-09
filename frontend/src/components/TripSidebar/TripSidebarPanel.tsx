@@ -13,6 +13,7 @@ import type {
 import { PANEL_INSET_PX, PANEL_WIDTH_PX } from "@/theme/layout";
 import type { ErrorPresentation } from "@/utils/errorPresentation";
 import type { PickedPlace } from "@/utils/tripConstraints";
+import { hiddenScrollbarSx } from "@/theme/scrollbar";
 
 /** Brand mark served from `public/`; the same file is the favicon. */
 const BRAND_LOGO_SRC = "/roadcast-logo.svg";
@@ -55,7 +56,8 @@ export const TripSidebarPanel = memo(function TripSidebarPanel(props: TripSideba
         height: { xs: "100%", md: "auto" },
         maxHeight: { md: `calc(100dvh - ${PANEL_INSET_PX * 2}px)` },
         overflowY: "auto",
-        scrollbarWidth: "thin",
+        // Scrolls as before; the bar is hidden so it does not crowd the panel's rounded edge.
+        ...hiddenScrollbarSx,
         p: 2,
         bgcolor: "background.paper",
         borderRadius: { md: "16px" },
