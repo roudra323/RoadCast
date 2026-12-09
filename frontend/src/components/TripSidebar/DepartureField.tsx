@@ -1,6 +1,7 @@
 import CalendarMonthRoundedIcon from "@mui/icons-material/CalendarMonthRounded";
 import { Stack, Typography } from "@mui/material";
 import { DateTimePicker } from "@mui/x-date-pickers/DateTimePicker";
+import { renderTimeViewClock } from "@mui/x-date-pickers/timeViewRenderers";
 import { useController, type Control } from "react-hook-form";
 import { InfoTip } from "@/components/common/InfoTip";
 import type { TripFormValues } from "@/features/routes/tripForm.schema";
@@ -19,9 +20,11 @@ export interface DepartureFieldProps {
   readonly errorMessage: string | undefined;
 }
 
-// Thin rather than hidden: the hour and minute columns must still look scrollable.
-const THIN_SCROLLBAR_SX = {
-  "& .MuiMultiSectionDigitalClockSection-root": { scrollbarWidth: "thin" },
+// Clock faces instead of the desktop default's scrolling hour, minute and AM/PM lists: every
+// choice is visible at once, AM/PM are two buttons, and phones already use the same clock.
+const NO_SCROLL_TIME_VIEWS = {
+  hours: renderTimeViewClock,
+  minutes: renderTimeViewClock,
 } as const;
 
 const PICKER_OPEN_STEP_MIN = 15;
@@ -68,12 +71,12 @@ export function DepartureField({ control, originTz, errorMessage }: DepartureFie
       format={DEPARTURE_DISPLAY_FORMAT}
       ampm
       timeSteps={{ minutes: 5 }}
+      viewRenderers={NO_SCROLL_TIME_VIEWS}
       slots={{ openPickerIcon: CalendarMonthRoundedIcon }}
       slotProps={{
         day: (ownerState) => ({
           today: ownerState.day.utc().format("YYYY-MM-DD") === originTodayDate,
         }),
-        layout: { sx: THIN_SCROLLBAR_SX },
         textField: {
           size: "small",
           fullWidth: true,
