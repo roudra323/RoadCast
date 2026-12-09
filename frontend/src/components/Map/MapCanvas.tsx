@@ -1,31 +1,28 @@
 import "maplibre-gl/dist/maplibre-gl.css";
 import { Box } from "@mui/material";
-import { useEffect, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import Map, { type MapRef, NavigationControl } from "react-map-gl/maplibre";
 import { CheckpointPopup } from "@/components/Map/CheckpointPopup";
 import { CorridorMapLayers } from "@/components/Map/CorridorMapLayers";
 import { EndpointPins } from "@/components/Map/EndpointPins";
-import { type BasemapStyleMode, MapLayerControl } from "@/components/Map/MapLayerControl";
+import { HazardCallout } from "@/components/Map/HazardCallout";
+import { MapLayerControl } from "@/components/Map/MapLayerControl";
 import { RouteTags } from "@/components/Map/RouteTags";
 import { TruckCallout } from "@/components/Map/TruckCallout";
 import { useCorridorMapData } from "@/components/Map/useCorridorMapData";
+import { type RouteFitRequest, useMapCamera } from "@/components/Map/useMapCamera";
 import { type CheckpointFocusRequest, useMapInteraction } from "@/components/Map/useMapInteraction";
 import type { EvaluatedRoute, HeatmapPayload } from "@/features/routes/routes.schema";
 import type { HeatmapMetric } from "@/utils/heatmapGeoJson";
 import { CHECKPOINT_LAYER_ID, ROUTE_HIT_LAYER_ID } from "@/utils/mapLayers";
+import { buildRouteWarning } from "@/utils/routeWarning";
 import { installTruckIcon } from "@/utils/truckIcon";
+import { resolveEndpointPins } from "@/utils/endpointPins";
+import type { PickedPlace } from "@/utils/tripConstraints";
 
-const MAP_STYLE_URLS: Record<BasemapStyleMode, string> = {
-  clean: "https://tiles.openfreemap.org/styles/positron",
-  detailed: "https://tiles.openfreemap.org/styles/liberty",
-};
+/** OpenFreeMap's street basemap: roads and place names give truck routes their context. */
+const MAP_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty";
 const INTERACTIVE_LAYERS = [CHECKPOINT_LAYER_ID, ROUTE_HIT_LAYER_ID];
-const FIT_OPTS = {
-  padding: { top: 72, right: 56, bottom: 160, left: 56 },
-  maxZoom: 11,
-  duration: 700,
-} as const;
-const FOCUS_MIN_ZOOM = 7;
 /** react-map-gl sizes its canvas container via `style`; hoisted so it is not re-created per tick. */
 const FULL_SIZE_MAP_STYLE = { width: "100%", height: "100%" } as const;
 const CONTINENTAL_US_VIEW = { longitude: -98.5795, latitude: 39.8283, zoom: 4 } as const;
@@ -38,9 +35,13 @@ export interface MapCanvasProps {
   readonly destinationTz: string;
   readonly originLabel: string;
   readonly destinationLabel: string;
+  /** Places picked in the form; pinned on the map until a route replaces them. */
+  readonly pickedOrigin: PickedPlace | null;
+  readonly pickedDestination: PickedPlace | null;
   readonly hourIndex: number;
   readonly heatmapMetric: HeatmapMetric;
   readonly focusRequest: CheckpointFocusRequest | null;
+  readonly fitRequest: RouteFitRequest | null;
   readonly onSelectRoute: (routeId: string) => void;
   readonly onMetricChange: (nextMetric: HeatmapMetric) => void;
 }
@@ -48,9 +49,7 @@ export interface MapCanvasProps {
 export function MapCanvas(props: MapCanvasProps) {
   const { routes, selectedRouteId, heatmap, focusRequest, onSelectRoute } = props;
   const mapRef = useRef<MapRef | null>(null);
-  const isMapLoadedRef = useRef(false);
   const [showWeather, setShowWeather] = useState(true);
-  const [basemapStyle, setBasemapStyle] = useState<BasemapStyleMode>("clean");
 
   const data = useCorridorMapData({
     routes,
@@ -62,41 +61,42 @@ export function MapCanvas(props: MapCanvasProps) {
   });
   const { corridorBounds, selectedRoute, truckSnapshot } = data;
   const interaction = useMapInteraction(selectedRoute, onSelectRoute, focusRequest);
+  const warning = useMemo(
+    () => (selectedRoute ? buildRouteWarning(selectedRoute) : null),
+    [selectedRoute],
+  );
 
-  useEffect(() => {
-    if (corridorBounds && isMapLoadedRef.current) {
-      mapRef.current?.fitBounds(corridorBounds, FIT_OPTS);
-    }
-  }, [corridorBounds]);
+  const pins = resolveEndpointPins({
+    routeOrigin: data.originCoord,
+    routeDestination: data.destCoord,
+    routeOriginLabel: props.originLabel,
+    routeDestinationLabel: props.destinationLabel,
+    pickedOrigin: props.pickedOrigin,
+    pickedDestination: props.pickedDestination,
+  });
 
-  // Imperative camera sync: fly to a hazard checkpoint chosen from the sidebar.
+  // Hazard focus: fly to the chosen checkpoint.
   const focusCheckpoint = focusRequest
     ? routes
         .find((r) => r.id === focusRequest.routeId)
         ?.checkpoints.find((cp) => cp.index === focusRequest.index)
     : undefined;
-  const focusLon = focusCheckpoint?.lon;
-  const focusLat = focusCheckpoint?.lat;
-  const focusNonce = focusRequest?.nonce;
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map || focusLon === undefined || focusLat === undefined || focusNonce === undefined) {
-      return;
-    }
-    map.flyTo({
-      center: [focusLon, focusLat],
-      zoom: Math.max(map.getZoom(), FOCUS_MIN_ZOOM),
-      duration: 900,
-    });
-  }, [focusLon, focusLat, focusNonce]);
+  const { handleCameraLoad } = useMapCamera({
+    mapRef,
+    routes,
+    corridorBounds,
+    fitRequest: props.fitRequest,
+    pickedPoints: pins.pickedPoints,
+    focusTarget:
+      focusCheckpoint && focusRequest
+        ? { lon: focusCheckpoint.lon, lat: focusCheckpoint.lat, nonce: focusRequest.nonce }
+        : null,
+  });
 
   const handleLoad = () => {
-    isMapLoadedRef.current = true;
     const map = mapRef.current?.getMap();
     if (map) installTruckIcon(map);
-    if (corridorBounds) {
-      mapRef.current?.fitBounds(corridorBounds, { ...FIT_OPTS, duration: 0 });
-    }
+    handleCameraLoad();
   };
 
   return (
@@ -108,7 +108,7 @@ export function MapCanvas(props: MapCanvasProps) {
         dragRotate={false}
         pitchWithRotate={false}
         touchPitch={false}
-        mapStyle={MAP_STYLE_URLS[basemapStyle]}
+        mapStyle={MAP_STYLE_URL}
         style={FULL_SIZE_MAP_STYLE}
         interactiveLayerIds={INTERACTIVE_LAYERS}
         cursor={interaction.isHoveringFeature ? "pointer" : "grab"}
@@ -135,11 +135,15 @@ export function MapCanvas(props: MapCanvasProps) {
           onSelectRoute={onSelectRoute}
         />
         <EndpointPins
-          originCoord={data.originCoord}
-          destCoord={data.destCoord}
-          originLabel={props.originLabel}
-          destinationLabel={props.destinationLabel}
+          originCoord={pins.originCoord}
+          destCoord={pins.destCoord}
+          originLabel={pins.originLabel}
+          destinationLabel={pins.destinationLabel}
         />
+
+        {warning?.checkpoint ? (
+          <HazardCallout warning={warning} checkpoint={warning.checkpoint} />
+        ) : null}
 
         {truckSnapshot && selectedRoute ? (
           <TruckCallout
@@ -161,11 +165,9 @@ export function MapCanvas(props: MapCanvasProps) {
       <MapLayerControl
         metric={props.heatmapMetric}
         showWeather={showWeather}
-        basemapStyle={basemapStyle}
         disabled={!heatmap || heatmap.status !== "ok"}
         onMetricChange={props.onMetricChange}
         onToggleWeather={() => setShowWeather((prev) => !prev)}
-        onBasemapChange={setBasemapStyle}
       />
     </Box>
   );

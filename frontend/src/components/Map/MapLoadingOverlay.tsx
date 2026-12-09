@@ -1,4 +1,5 @@
 import { Box, CircularProgress, LinearProgress, Paper, Stack, Typography } from "@mui/material";
+import { PANEL_OCCUPIED_PX } from "@/theme/layout";
 
 export interface MapLoadingOverlayProps {
   readonly isFetching: boolean;
@@ -26,7 +27,8 @@ export function MapLoadingOverlay({ isFetching, hasPreviousResults }: MapLoading
         sx={{
           position: "absolute",
           top: hasPreviousResults ? 16 : "40%",
-          left: "50%",
+          // Centred in the map area right of the floating panel on desktop.
+          left: { xs: "50%", md: `calc(50% + ${PANEL_OCCUPIED_PX / 2}px)` },
           transform: "translateX(-50%)",
           zIndex: 20,
           pointerEvents: "none",

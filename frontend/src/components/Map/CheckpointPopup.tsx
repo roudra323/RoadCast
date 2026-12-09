@@ -4,7 +4,8 @@ import type { Checkpoint } from "@/features/routes/routes.schema";
 import { formatMileMarker } from "@/utils/formatDistance";
 import { formatDurationSeconds, formatUtcInTimeZone } from "@/utils/formatTime";
 import { getCheckpointEdgeOffsetPx } from "@/utils/checkpointPaint";
-import { getRiskTierColor } from "@/utils/mapLayers";
+import { getRiskLabelColor } from "@/utils/mapLayers";
+import { readableTextOn } from "@/utils/colorContrast";
 
 export interface CheckpointPopupProps {
   readonly checkpoint: Checkpoint;
@@ -78,8 +79,8 @@ export function CheckpointPopup({ checkpoint, isPinned, onClose }: CheckpointPop
                 size="small"
                 label={checkpoint.risk_label ?? "No Forecast"}
                 sx={{
-                  bgcolor: getRiskTierColor(checkpoint.risk_level),
-                  color: "common.white",
+                  bgcolor: getRiskLabelColor(checkpoint.risk_level),
+                  color: readableTextOn(getRiskLabelColor(checkpoint.risk_level)),
                   fontWeight: 700,
                 }}
               />

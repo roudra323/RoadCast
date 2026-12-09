@@ -2,6 +2,8 @@ import { Box, ButtonBase } from "@mui/material";
 import { Marker } from "react-map-gl/maplibre";
 import { getRouteShortName } from "@/utils/routeComparison";
 import type { LonLat } from "@/utils/routeGeometry";
+import { touchHitAreaSx } from "@/theme/touchTargets";
+import { quietMarkerWrapper } from "@/utils/markerA11y";
 
 export interface RouteTagPlacement {
   readonly routeId: string;
@@ -32,6 +34,7 @@ export function RouteTags({ tags, selectedRouteId, onSelectRoute }: RouteTagsPro
         return (
           <Marker
             key={tag.routeId}
+            ref={(marker) => quietMarkerWrapper(marker, { decorative: false })}
             longitude={tag.coord[0]}
             latitude={tag.coord[1]}
             anchor="bottom"
@@ -42,6 +45,7 @@ export function RouteTags({ tags, selectedRouteId, onSelectRoute }: RouteTagsPro
                 aria-label={`Select ${shortName}, ranked number ${tag.rank}`}
                 aria-pressed={isSelected}
                 sx={{
+                  ...touchHitAreaSx,
                   px: 0.9,
                   py: 0.25,
                   borderRadius: 99,

@@ -1,5 +1,6 @@
-import LayersIcon from "@mui/icons-material/Layers";
-import LayersClearIcon from "@mui/icons-material/LayersClear";
+import LayersRoundedIcon from "@mui/icons-material/LayersRounded";
+import VisibilityOffRoundedIcon from "@mui/icons-material/VisibilityOffRounded";
+import VisibilityRoundedIcon from "@mui/icons-material/VisibilityRounded";
 import {
   Box,
   Button,
@@ -15,19 +16,18 @@ import {
   useTheme,
 } from "@mui/material";
 import { useState } from "react";
+import { InfoTip } from "@/components/common/InfoTip";
+import { LayerGuideCard } from "@/components/Map/LayerGuideCard";
 import type { HeatmapMetric } from "@/utils/heatmapGeoJson";
 import { HEATMAP_LEGEND_STOPS } from "@/utils/heatmapPaint";
-
-export type BasemapStyleMode = "clean" | "detailed";
+import { touchTargetSx } from "@/theme/touchTargets";
 
 export interface MapLayerControlProps {
   readonly metric: HeatmapMetric;
   readonly showWeather: boolean;
-  readonly basemapStyle: BasemapStyleMode;
   readonly disabled: boolean;
   readonly onMetricChange: (nextMetric: HeatmapMetric) => void;
   readonly onToggleWeather: () => void;
-  readonly onBasemapChange: (nextStyle: BasemapStyleMode) => void;
 }
 
 const METRIC_OPTIONS: readonly { readonly value: HeatmapMetric; readonly label: string }[] = [
@@ -37,39 +37,29 @@ const METRIC_OPTIONS: readonly { readonly value: HeatmapMetric; readonly label: 
   { value: "snow", label: "Snow" },
 ];
 
-const BASEMAP_OPTIONS: readonly { readonly value: BasemapStyleMode; readonly label: string }[] = [
-  { value: "clean", label: "Clean" },
-  { value: "detailed", label: "Streets" },
-];
-
 function LegendRow({ metric }: { readonly metric: HeatmapMetric }) {
   return (
-    <Stack spacing={0.25}>
-      <Stack
-        direction="row"
-        sx={{ alignItems: "center", flexWrap: "wrap", columnGap: 1, rowGap: 0.25 }}
-      >
-        {HEATMAP_LEGEND_STOPS[metric].map((stop) => (
-          <Stack key={stop.label} direction="row" spacing={0.5} sx={{ alignItems: "center" }}>
-            <Box
-              sx={{ width: 9, height: 9, borderRadius: 0.5, bgcolor: stop.color, flexShrink: 0 }}
-            />
-            <Typography variant="caption" sx={{ fontSize: "0.7rem", color: "text.secondary" }}>
-              {stop.label}
-            </Typography>
-          </Stack>
-        ))}
-      </Stack>
-      <Typography variant="caption" sx={{ fontSize: "0.65rem", color: "text.disabled" }}>
-        Shading: regional forecast at slider hour (calm areas unshaded). Dots: along-route ETA.
-      </Typography>
+    <Stack
+      direction="row"
+      sx={{ alignItems: "center", flexWrap: "wrap", columnGap: 1, rowGap: 0.25 }}
+    >
+      {HEATMAP_LEGEND_STOPS[metric].map((stop) => (
+        <Stack key={stop.label} direction="row" spacing={0.5} sx={{ alignItems: "center" }}>
+          <Box
+            sx={{ width: 9, height: 9, borderRadius: 0.5, bgcolor: stop.color, flexShrink: 0 }}
+          />
+          <Typography variant="caption" sx={{ fontSize: "0.7rem", color: "text.secondary" }}>
+            {stop.label}
+          </Typography>
+        </Stack>
+      ))}
     </Stack>
   );
 }
 
-/** Upper-right weather layer, overlay visibility, and basemap controls with an adaptive legend. */
+/** Upper-right weather layer and overlay visibility controls with an adaptive legend. */
 export function MapLayerControl(props: MapLayerControlProps) {
-  const { metric, showWeather, basemapStyle, disabled } = props;
+  const { metric, showWeather, disabled } = props;
   const theme = useTheme();
   const isCompact = useMediaQuery(theme.breakpoints.down("sm"));
   const [isExpanded, setIsExpanded] = useState(false);
@@ -91,10 +81,10 @@ export function MapLayerControl(props: MapLayerControlProps) {
       {isCompact ? (
         <Button
           size="small"
-          startIcon={<LayersIcon fontSize="small" />}
+          startIcon={<LayersRoundedIcon fontSize="small" />}
           onClick={() => setIsExpanded((prev) => !prev)}
           aria-expanded={isExpanded}
-          sx={{ py: 0 }}
+          sx={{ py: 0, ...touchTargetSx }}
         >
           {METRIC_OPTIONS.find((opt) => opt.value === metric)?.label ?? "Layers"}
         </Button>
@@ -120,7 +110,7 @@ export function MapLayerControl(props: MapLayerControlProps) {
                 <ToggleButton
                   key={opt.value}
                   value={opt.value}
-                  sx={{ py: 0.25, px: 1, fontSize: "0.72rem" }}
+                  sx={{ py: 0.25, px: 1, fontSize: "0.72rem", ...touchTargetSx }}
                 >
                   {opt.label}
                 </ToggleButton>
@@ -134,36 +124,30 @@ export function MapLayerControl(props: MapLayerControlProps) {
                   disabled={disabled}
                   onClick={props.onToggleWeather}
                   aria-label={showWeather ? "Hide weather overlay" : "Show weather overlay"}
+                  sx={touchTargetSx}
                 >
+                  {/* The eye shows the overlay's current state: open = visible, crossed = hidden. */}
                   {showWeather ? (
-                    <LayersIcon fontSize="small" />
+                    <VisibilityRoundedIcon fontSize="small" />
                   ) : (
-                    <LayersClearIcon fontSize="small" />
+                    <VisibilityOffRoundedIcon fontSize="small" />
                   )}
                 </IconButton>
               </span>
             </Tooltip>
-            <ToggleButtonGroup
-              exclusive
-              size="small"
-              value={basemapStyle}
-              onChange={(_event, next: BasemapStyleMode | null) =>
-                next !== null && props.onBasemapChange(next)
-              }
-              aria-label="Basemap style"
-            >
-              {BASEMAP_OPTIONS.map((opt) => (
-                <ToggleButton
-                  key={opt.value}
-                  value={opt.value}
-                  sx={{ py: 0.25, px: 0.9, fontSize: "0.72rem" }}
-                >
-                  {opt.label}
-                </ToggleButton>
-              ))}
-            </ToggleButtonGroup>
+            <Box sx={{ ml: "auto" }}>
+              <InfoTip label="What these map layers mean" placement="bottom-end">
+                <LayerGuideCard />
+              </InfoTip>
+            </Box>
           </Stack>
-          {disabled ? null : <LegendRow metric={metric} />}
+          {disabled ? (
+            <Typography variant="caption" sx={{ fontSize: "0.72rem", color: "text.secondary" }}>
+              Weather layers turn on after you analyze a trip.
+            </Typography>
+          ) : (
+            <LegendRow metric={metric} />
+          )}
         </Stack>
       </Collapse>
     </Paper>
