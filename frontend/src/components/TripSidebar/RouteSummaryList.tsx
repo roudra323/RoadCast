@@ -1,4 +1,4 @@
-import { Box, CircularProgress, Skeleton, Stack, Typography } from "@mui/material";
+import { Box, CircularProgress, Divider, Skeleton, Stack, Typography } from "@mui/material";
 import { RouteCard } from "@/components/TripSidebar/RouteCard";
 import type { EvaluatedRoute, RiskLevel } from "@/features/routes/routes.schema";
 import { getUtcInstantTzAbbreviation } from "@/utils/formatTime";
@@ -36,7 +36,7 @@ export function RouteSummaryList(props: RouteSummaryListProps) {
     return (
       <Stack spacing={1.5} aria-label="Loading route options">
         {[1, 2, 3].map((slot) => (
-          <Skeleton key={slot} variant="rounded" height={132} />
+          <Skeleton key={slot} variant="rounded" height={120} sx={{ borderRadius: "12px" }} />
         ))}
       </Stack>
     );
@@ -56,7 +56,7 @@ export function RouteSummaryList(props: RouteSummaryListProps) {
   return (
     <Stack spacing={1.25}>
       <Stack direction="row" spacing={1} sx={{ alignItems: "center", px: 0.5 }}>
-        <Typography variant="overline" sx={{ lineHeight: 1.5, fontWeight: 700 }}>
+        <Typography variant="subtitle2">
           {routes.length} {routes.length === 1 ? "route" : "routes"} ranked
         </Typography>
         {timezoneSummary ? (
@@ -76,7 +76,8 @@ export function RouteSummaryList(props: RouteSummaryListProps) {
       </Stack>
 
       <Stack
-        spacing={1.5}
+        spacing={0.5}
+        divider={<Divider flexItem sx={{ mx: 1.5 }} />}
         aria-busy={isUpdating}
         sx={{
           opacity: isUpdating ? 0.5 : 1,

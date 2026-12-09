@@ -1,4 +1,6 @@
-import { Box, Collapse, Stack, Typography } from "@mui/material";
+import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
+import { Box, Collapse, IconButton, Stack, Typography } from "@mui/material";
+import { memo } from "react";
 import { AdvisoryBanner } from "@/components/TripSidebar/AdvisoryBanner";
 import { RouteSummaryList } from "@/components/TripSidebar/RouteSummaryList";
 import { TripForm } from "@/components/TripSidebar/TripForm";
@@ -8,12 +10,13 @@ import type {
   AnalyzeRouteResponse,
   RiskLevel,
 } from "@/features/routes/routes.schema";
+import { PANEL_INSET_PX, PANEL_WIDTH_PX } from "@/theme/layout";
 import type { ErrorPresentation } from "@/utils/errorPresentation";
+import type { PickedPlace } from "@/utils/tripConstraints";
 
-export const SIDEBAR_WIDTH_PX = 400;
 /** Brand mark served from `public/`; the same file is the favicon. */
 const BRAND_LOGO_SRC = "/roadcast-logo.svg";
-const BRAND_LOGO_SIZE_PX = 40;
+const BRAND_LOGO_SIZE_PX = 36;
 
 export interface TripSidebarPanelProps {
   readonly submittedTrip: AnalyzeRouteRequest | null;
@@ -26,12 +29,20 @@ export interface TripSidebarPanelProps {
   readonly isFormOpen: boolean;
   readonly onFormOpenChange: (isOpen: boolean) => void;
   readonly onSubmitTrip: (payload: AnalyzeRouteRequest) => void;
+  readonly onPlaceChange: (role: "origin" | "destination", place: PickedPlace | null) => void;
   readonly onSelectRoute: (routeId: string) => void;
   readonly onFocusHazard: (routeId: string, level: RiskLevel) => void;
+  readonly onRetry: () => void;
+  /** Mobile drawer only: closes the planner and returns to the map. */
+  readonly onClose: (() => void) | null;
 }
 
-/** Trip planner column: brand header, form (collapsing to a recap), advisories, ranked routes. */
-export function TripSidebarPanel(props: TripSidebarPanelProps) {
+/**
+ * Trip planner: brand header, form (collapsing to a recap), advisories, ranked routes. Floats
+ * over the map on desktop and fills the drawer on mobile.
+ * Memoized: it takes no playback props, so timeline frames never re-render it.
+ */
+export const TripSidebarPanel = memo(function TripSidebarPanel(props: TripSidebarPanelProps) {
   const { submittedTrip, response, isFetching } = props;
   const showSummary = submittedTrip !== null && !props.isFormOpen;
 
@@ -40,14 +51,17 @@ export function TripSidebarPanel(props: TripSidebarPanelProps) {
       component="aside"
       aria-label="Trip planner"
       sx={{
-        width: SIDEBAR_WIDTH_PX,
-        maxWidth: "100vw",
-        height: "100%",
+        width: { xs: "100%", md: PANEL_WIDTH_PX },
+        height: { xs: "100%", md: "auto" },
+        maxHeight: { md: `calc(100dvh - ${PANEL_INSET_PX * 2}px)` },
         overflowY: "auto",
+        scrollbarWidth: "thin",
         p: 2,
-        bgcolor: "background.default",
-        borderRight: { md: 1 },
+        bgcolor: "background.paper",
+        borderRadius: { md: "16px" },
+        border: { md: 1 },
         borderColor: { md: "divider" },
+        boxShadow: { md: "0 10px 30px rgba(15, 23, 42, 0.16), 0 2px 6px rgba(15, 23, 42, 0.08)" },
       }}
     >
       <Stack spacing={2}>
@@ -59,7 +73,7 @@ export function TripSidebarPanel(props: TripSidebarPanelProps) {
             alt=""
             sx={{ width: BRAND_LOGO_SIZE_PX, height: BRAND_LOGO_SIZE_PX, flexShrink: 0 }}
           />
-          <Box>
+          <Box sx={{ flexGrow: 1, minWidth: 0 }}>
             <Typography variant="h6" sx={{ lineHeight: 1.2 }}>
               RoadCast
             </Typography>
@@ -67,6 +81,11 @@ export function TripSidebarPanel(props: TripSidebarPanelProps) {
               Weather-aware commercial truck routing
             </Typography>
           </Box>
+          {props.onClose ? (
+            <IconButton onClick={props.onClose} aria-label="Close trip planner" sx={{ p: 1.5 }}>
+              <CloseRoundedIcon />
+            </IconButton>
+          ) : null}
         </Stack>
 
         {/* One stack item, so the collapsed form never leaves a doubled spacing gap. */}
@@ -79,6 +98,7 @@ export function TripSidebarPanel(props: TripSidebarPanelProps) {
               initialTrip={submittedTrip}
               isSubmitting={isFetching}
               onSubmitTrip={props.onSubmitTrip}
+              onPlaceChange={props.onPlaceChange}
             />
           </Collapse>
         </Box>
@@ -90,6 +110,7 @@ export function TripSidebarPanel(props: TripSidebarPanelProps) {
           heatmapUnavailable={response?.heatmap.status === "temporarily_unavailable"}
           routeNotice={response?.meta.route_notice ?? null}
           error={props.error}
+          onRetry={props.onRetry}
         />
 
         <RouteSummaryList
@@ -108,4 +129,4 @@ export function TripSidebarPanel(props: TripSidebarPanelProps) {
       </Stack>
     </Box>
   );
-}
+});

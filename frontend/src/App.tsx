@@ -1,127 +1,105 @@
-import MenuIcon from "@mui/icons-material/Menu";
+import MenuRoundedIcon from "@mui/icons-material/MenuRounded";
 import { Box, Drawer, Fab, useMediaQuery, useTheme } from "@mui/material";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { HeatmapTimelineBar } from "@/components/Heatmap/HeatmapTimelineBar";
 import { MapCanvas } from "@/components/Map/MapCanvas";
 import { MapLoadingOverlay } from "@/components/Map/MapLoadingOverlay";
-import type { CheckpointFocusRequest } from "@/components/Map/useMapInteraction";
 import { MobileRouteSummary } from "@/components/TripSidebar/MobileRouteSummary";
 import { TripSidebarPanel } from "@/components/TripSidebar/TripSidebarPanel";
-import { useRouteAnalysisQuery } from "@/features/routes/routes.hook";
-import type { AnalyzeRouteRequest, RiskLevel } from "@/features/routes/routes.schema";
-import { usePlayback } from "@/hooks/usePlayback";
-import { describeError } from "@/utils/errorPresentation";
+import { useTripController } from "@/hooks/useTripController";
+import { PANEL_INSET_PX, PANEL_OCCUPIED_PX } from "@/theme/layout";
 import type { HeatmapMetric } from "@/utils/heatmapGeoJson";
-import {
-  clampHourIndex,
-  findFirstCheckpointAtLevel,
-  hourIndexForUtc,
-} from "@/utils/routeComparison";
+import { clampHourIndex } from "@/utils/routeComparison";
+import type { PickedPlace } from "@/utils/tripConstraints";
+
+interface PickedPlaces {
+  readonly origin: PickedPlace | null;
+  readonly destination: PickedPlace | null;
+}
+
+const NO_PICKED_PLACES: PickedPlaces = { origin: null, destination: null };
 
 export function App() {
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down("md"));
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
-  const [submittedParams, setSubmittedParams] = useState<AnalyzeRouteRequest | null>(null);
-  const [userSelectedRouteId, setUserSelectedRouteId] = useState<string | null>(null);
   const [heatmapMetric, setHeatmapMetric] = useState<HeatmapMetric>("risk");
-  const [focusRequest, setFocusRequest] = useState<CheckpointFocusRequest | null>(null);
-  const [isFormOpen, setIsFormOpen] = useState(true);
-  const playback = usePlayback();
-
-  const routeQuery = useRouteAnalysisQuery(submittedParams);
-  const response = routeQuery.data ?? null;
-  const routes = response?.routes ?? [];
-  const selectedRoute =
-    routes.find((route) => route.id === userSelectedRouteId) ??
-    routes.find((route) => route.id === response?.meta.recommended_route_id) ??
-    routes[0] ??
-    null;
-  const baseUtcIso = response?.heatmap.base_utc ?? null;
-  const departHour =
-    baseUtcIso && response ? hourIndexForUtc(response.meta.departure_utc, baseUtcIso) : null;
-  const arriveHour =
-    baseUtcIso && selectedRoute ? hourIndexForUtc(selectedRoute.arrival_utc, baseUtcIso) : null;
-
-  const handleSubmitTrip = (payload: AnalyzeRouteRequest) => {
-    playback.stopAt(0);
-    setUserSelectedRouteId(null);
-    setFocusRequest(null);
-    setSubmittedParams(payload);
-    setIsFormOpen(false);
-    setMobileDrawerOpen(false);
-  };
-
-  const handleFocusHazard = (routeId: string, level: RiskLevel) => {
-    const route = routes.find((candidate) => candidate.id === routeId);
-    const checkpoint = route ? findFirstCheckpointAtLevel(route, level) : null;
-    if (!checkpoint || !baseUtcIso) return;
-    setUserSelectedRouteId(routeId);
-    playback.stopAt(clampHourIndex(hourIndexForUtc(checkpoint.eta_utc, baseUtcIso) ?? 0));
-    setFocusRequest((prev) => ({
-      routeId,
-      index: checkpoint.index,
-      nonce: (prev?.nonce ?? 0) + 1,
-    }));
-    setMobileDrawerOpen(false);
-  };
+  const [pickedPlaces, setPickedPlaces] = useState<PickedPlaces>(NO_PICKED_PLACES);
+  const closeDrawer = useCallback(() => setMobileDrawerOpen(false), []);
+  const handlePlaceChange = useCallback(
+    (role: keyof PickedPlaces, place: PickedPlace | null) =>
+      setPickedPlaces((prev) => ({ ...prev, [role]: place })),
+    [],
+  );
+  const trip = useTripController(closeDrawer);
+  const { response, selectedRoute, baseUtcIso, playback, routeQuery } = trip;
 
   const sidebar = (
     <TripSidebarPanel
-      submittedTrip={submittedParams}
+      submittedTrip={trip.submittedParams}
       response={response}
       selectedRouteId={selectedRoute?.id ?? null}
       isFetching={routeQuery.isFetching}
       isShowingPreviousResults={routeQuery.isPlaceholderData}
-      error={routeQuery.error ? describeError(routeQuery.error) : null}
-      isFormOpen={isFormOpen || routeQuery.isError}
-      onFormOpenChange={setIsFormOpen}
-      onSubmitTrip={handleSubmitTrip}
-      onSelectRoute={setUserSelectedRouteId}
-      onFocusHazard={handleFocusHazard}
+      error={trip.error}
+      isFormOpen={trip.isFormOpen}
+      onFormOpenChange={trip.setIsFormOpen}
+      onSubmitTrip={trip.submitTrip}
+      onPlaceChange={handlePlaceChange}
+      onSelectRoute={trip.selectRoute}
+      onFocusHazard={trip.focusHazard}
+      onRetry={trip.retryAnalysis}
+      onClose={isMobile ? closeDrawer : null}
     />
   );
 
   return (
-    <Box sx={{ display: "flex", width: "100vw", height: "100vh", overflow: "hidden" }}>
+    <Box sx={{ position: "relative", width: "100vw", height: "100dvh", overflow: "hidden" }}>
       {isMobile ? (
         <Drawer
           anchor="left"
           open={mobileDrawerOpen}
-          onClose={() => setMobileDrawerOpen(false)}
+          onClose={closeDrawer}
           ModalProps={{ keepMounted: true }}
+          // Leave a strip of map visible so tapping outside the drawer can dismiss it.
+          slotProps={{ paper: { sx: { width: "min(400px, calc(100vw - 56px))" } } }}
         >
           {sidebar}
         </Drawer>
       ) : (
-        sidebar
+        // Desktop: the planner floats over a full-screen map instead of taking a column.
+        <Box sx={{ position: "absolute", top: PANEL_INSET_PX, left: PANEL_INSET_PX, zIndex: 20 }}>
+          {sidebar}
+        </Box>
       )}
 
-      <Box component="main" sx={{ position: "relative", flexGrow: 1, height: "100%" }}>
+      <Box component="main" sx={{ position: "absolute", inset: 0 }}>
         {isMobile ? (
           <Fab
-            size="small"
             color="primary"
             onClick={() => setMobileDrawerOpen(true)}
             aria-label="Open trip planner"
-            sx={{ position: "absolute", top: 12, left: 12, zIndex: 10 }}
+            sx={{ position: "absolute", top: 12, left: 12, zIndex: 10, width: 48, height: 48 }}
           >
-            <MenuIcon />
+            <MenuRoundedIcon />
           </Fab>
         ) : null}
 
         <MapCanvas
-          routes={routes}
+          routes={trip.routes}
           selectedRouteId={selectedRoute?.id ?? null}
           heatmap={response?.heatmap ?? null}
           departureUtcIso={response?.meta.departure_utc ?? null}
           destinationTz={response?.meta.destination_tz ?? "UTC"}
-          originLabel={submittedParams?.origin.label ?? "Origin"}
-          destinationLabel={submittedParams?.destination.label ?? "Destination"}
+          originLabel={trip.submittedParams?.origin.label ?? "Origin"}
+          destinationLabel={trip.submittedParams?.destination.label ?? "Destination"}
+          pickedOrigin={pickedPlaces.origin}
+          pickedDestination={pickedPlaces.destination}
           hourIndex={playback.hourIndex}
           heatmapMetric={heatmapMetric}
-          focusRequest={focusRequest}
-          onSelectRoute={setUserSelectedRouteId}
+          focusRequest={trip.focusRequest}
+          fitRequest={trip.fitRequest}
+          onSelectRoute={trip.selectRoute}
           onMetricChange={setHeatmapMetric}
         />
 
@@ -130,27 +108,53 @@ export function App() {
           hasPreviousResults={response !== null}
         />
 
-        {isMobile && selectedRoute && !routeQuery.isFetching ? (
-          <MobileRouteSummary
-            route={selectedRoute}
-            onOpenDetails={() => setMobileDrawerOpen(true)}
-          />
-        ) : null}
-
         {response && baseUtcIso ? (
-          <HeatmapTimelineBar
-            hourIndex={playback.hourIndex}
-            isPlaying={playback.isPlaying}
-            playbackSpeed={playback.speed}
-            baseUtcIso={baseUtcIso}
-            originTz={response.meta.origin_tz}
-            disabled={response.heatmap.status !== "ok"}
-            departHour={departHour === null ? null : clampHourIndex(departHour)}
-            arriveHour={arriveHour}
-            onHourChange={playback.seek}
-            onTogglePlay={playback.togglePlay}
-            onToggleSpeed={playback.toggleSpeed}
-          />
+          <Box
+            sx={{
+              position: "absolute",
+              // Sits above the MapLibre attribution strip and, on desktop, right of the panel.
+              bottom: { xs: 28, sm: 32 },
+              left: { xs: 12, md: PANEL_OCCUPIED_PX + 16 },
+              right: { xs: 12, md: 16 },
+              zIndex: 10,
+              display: "flex",
+              justifyContent: "center",
+              pointerEvents: "none",
+            }}
+          >
+            <Box
+              sx={{
+                width: "100%",
+                maxWidth: 520,
+                display: "flex",
+                flexDirection: "column",
+                gap: 1,
+                pointerEvents: "auto",
+              }}
+            >
+              {isMobile && selectedRoute && !routeQuery.isFetching ? (
+                <MobileRouteSummary
+                  route={selectedRoute}
+                  isRecommended={selectedRoute.id === response.meta.recommended_route_id}
+                  destinationTz={response.meta.destination_tz}
+                  onOpenDetails={() => setMobileDrawerOpen(true)}
+                />
+              ) : null}
+              <HeatmapTimelineBar
+                hourIndex={playback.hourIndex}
+                isPlaying={playback.isPlaying}
+                playbackSpeed={playback.speed}
+                baseUtcIso={baseUtcIso}
+                originTz={response.meta.origin_tz}
+                disabled={response.heatmap.status !== "ok"}
+                departHour={trip.departHour === null ? null : clampHourIndex(trip.departHour)}
+                arriveHour={trip.arriveHour}
+                onHourChange={playback.seek}
+                onTogglePlay={playback.togglePlay}
+                onToggleSpeed={playback.toggleSpeed}
+              />
+            </Box>
+          </Box>
         ) : null}
       </Box>
     </Box>

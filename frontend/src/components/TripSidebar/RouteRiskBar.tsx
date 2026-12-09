@@ -1,5 +1,7 @@
 import { Box, Stack, Tooltip, Typography } from "@mui/material";
 import type { RouteMetrics } from "@/features/routes/routes.schema";
+import { AvgRiskInfo } from "@/components/TripSidebar/AvgRiskInfo";
+import { formatMiles } from "@/utils/formatDistance";
 import { buildRiskMileageSegments } from "@/utils/riskMileage";
 
 export interface RouteRiskBarProps {
@@ -7,18 +9,17 @@ export interface RouteRiskBarProps {
   readonly distanceMiles: number;
 }
 
-const AVG_RISK_HELP =
-  "Distance-weighted average of checkpoint risk tiers on forecast-covered miles (1 = Low, 5 = No Travel).";
-
 /** Proportional risk-mileage bar with the backend's average risk and any forecast gap. */
 export function RouteRiskBar({ metrics, distanceMiles }: RouteRiskBarProps) {
   const segments = buildRiskMileageSegments(metrics, distanceMiles);
+  // Spelled out in text too, so the breakdown never depends on colour or hover alone.
+  const breakdown = segments.map((seg) => `${seg.label} ${formatMiles(seg.miles)}`).join(" · ");
 
   return (
     <Stack spacing={0.5}>
       <Box
         role="img"
-        aria-label="Route distance breakdown by weather risk level"
+        aria-label={`Distance by weather risk: ${breakdown}`}
         sx={{
           display: "flex",
           width: "100%",
@@ -38,14 +39,12 @@ export function RouteRiskBar({ metrics, distanceMiles }: RouteRiskBarProps) {
         ))}
       </Box>
 
+      <Typography variant="caption" aria-hidden sx={{ color: "text.secondary" }}>
+        {breakdown}
+      </Typography>
+
       <Stack direction="row" sx={{ gap: 1, alignItems: "center" }}>
-        <Tooltip title={AVG_RISK_HELP}>
-          <Typography variant="caption" sx={{ color: "text.secondary", cursor: "help" }}>
-            {metrics.avg_risk !== null
-              ? `Avg risk ${metrics.avg_risk.toFixed(2)} / 5`
-              : "No forecast coverage"}
-          </Typography>
-        </Tooltip>
+        <AvgRiskInfo avgRisk={metrics.avg_risk} />
         {metrics.forecast_coverage_pct < 99.5 ? (
           <Typography variant="caption" sx={{ color: "text.secondary" }}>
             · Forecast covers {metrics.forecast_coverage_pct.toFixed(0)}%

@@ -1,27 +1,41 @@
-import { Autocomplete, CircularProgress, Stack, TextField, Typography } from "@mui/material";
-import { useState } from "react";
+import {
+  Autocomplete,
+  CircularProgress,
+  InputAdornment,
+  Stack,
+  TextField,
+  Typography,
+} from "@mui/material";
+import { type ReactNode, useState } from "react";
 import { useController, type Control } from "react-hook-form";
 import { useGeocodeQuery } from "@/features/geocode/geocode.hook";
 import type { GeocodeMatch } from "@/features/geocode/geocode.schema";
 import type { TripFormValues } from "@/features/routes/tripForm.schema";
 import { useDebounce } from "@/hooks/useDebounce";
-import { isSamePlace, type PlacePoint } from "@/utils/tripConstraints";
+import { getTimeZoneAbbreviation } from "@/utils/formatTime";
+import { isSamePlace, type PickedPlace, type PlacePoint } from "@/utils/tripConstraints";
 
 export interface LocationFieldProps {
   readonly name: "origin" | "destination";
   readonly label: string;
+  /** Start or end marker shown inside the field, so the pair reads as "from → to". */
+  readonly leadingIcon: ReactNode;
   readonly control: Control<TripFormValues>;
   /** The other endpoint; suggestions within a mile of it are hidden (no zero-length trips). */
   readonly excludedPlace: PlacePoint | null;
   readonly errorMessage: string | undefined;
+  /** Told when a place is picked or cleared, so the map can drop or lift its pin. */
+  readonly onPlaceChange?: (place: PickedPlace | null) => void;
 }
 
 export function LocationField({
   name,
   label,
+  leadingIcon,
   control,
   excludedPlace,
   errorMessage,
+  onPlaceChange,
 }: LocationFieldProps) {
   const { field } = useController({ name, control });
   const [inputValue, setInputValue] = useState<string>(field.value.label);
@@ -81,6 +95,7 @@ export function LocationField({
             ...field.value,
             label: "",
           });
+          onPlaceChange?.(null);
         }
       }}
       onChange={(_event, selected) => {
@@ -92,12 +107,14 @@ export function LocationField({
             lon: selected.lon,
             timezone: selected.timezone,
           });
+          onPlaceChange?.({ label: selected.label, lat: selected.lat, lon: selected.lon });
         } else {
           setInputValue("");
           field.onChange({
             ...field.value,
             label: "",
           });
+          onPlaceChange?.(null);
         }
       }}
       renderOption={(props, option) => {
@@ -111,7 +128,8 @@ export function LocationField({
             <Stack sx={{ py: 0.25 }}>
               <Typography variant="body2">{option.label}</Typography>
               <Typography variant="caption" sx={{ color: "text.secondary" }}>
-                {option.timezone}
+                {/* A short zone name ("MST") reads faster than the raw IANA id. */}
+                Local time: {getTimeZoneAbbreviation(option.timezone)}
               </Typography>
             </Stack>
           </li>
@@ -125,8 +143,12 @@ export function LocationField({
             disabled={params.disabled}
             fullWidth={params.fullWidth}
             label={label}
+            // The leading icon keeps the label raised, so the empty field needs a prompt.
+            placeholder={name === "origin" ? "Choose a starting point" : "Choose a destination"}
             size="small"
             onBlur={field.onBlur}
+            // Lets react-hook-form focus this field when it is the first invalid one.
+            inputRef={field.ref}
             error={Boolean(errorMessage)}
             {...(errorMessage !== undefined ? { helperText: errorMessage } : {})}
             slotProps={{
@@ -137,6 +159,7 @@ export function LocationField({
               htmlInput: params.inputProps,
               input: {
                 ...params.InputProps,
+                startAdornment: <InputAdornment position="start">{leadingIcon}</InputAdornment>,
                 endAdornment: (
                   <>
                     {geocodeQuery.isFetching ? (

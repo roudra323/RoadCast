@@ -1,4 +1,4 @@
-import { Alert, AlertTitle, Stack } from "@mui/material";
+import { Alert, AlertTitle, Button, Stack, Typography } from "@mui/material";
 import type { ErrorPresentation } from "@/utils/errorPresentation";
 
 export interface AdvisoryBannerProps {
@@ -8,6 +8,7 @@ export interface AdvisoryBannerProps {
   readonly heatmapUnavailable: boolean;
   readonly routeNotice: string | null;
   readonly error: ErrorPresentation | null;
+  readonly onRetry: () => void;
 }
 
 export function AdvisoryBanner({
@@ -17,6 +18,7 @@ export function AdvisoryBanner({
   heatmapUnavailable,
   routeNotice,
   error,
+  onRetry,
 }: AdvisoryBannerProps) {
   if (
     !demoStormActive &&
@@ -56,9 +58,24 @@ export function AdvisoryBanner({
       ) : null}
       {routeNotice ? <Alert severity="info">{routeNotice}</Alert> : null}
       {error ? (
-        <Alert severity={error.severity}>
+        <Alert
+          severity={error.severity}
+          role="alert"
+          action={
+            error.retryable ? (
+              <Button color="inherit" size="small" onClick={onRetry} sx={{ fontWeight: 700 }}>
+                Retry
+              </Button>
+            ) : undefined
+          }
+        >
           <AlertTitle sx={{ mb: 0.25 }}>{error.title}</AlertTitle>
           {error.message}
+          {error.hint ? (
+            <Typography variant="caption" component="p" sx={{ mt: 0.5 }}>
+              {error.hint}
+            </Typography>
+          ) : null}
         </Alert>
       ) : null}
     </Stack>

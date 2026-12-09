@@ -18,7 +18,10 @@ export function IntervalToggleField({ control }: IntervalToggleFieldProps) {
   return (
     <Stack spacing={0.5}>
       <Typography variant="caption" sx={{ fontWeight: 600, color: "text.secondary" }}>
-        Checkpoint Sampling Interval
+        Checkpoint interval
+      </Typography>
+      <Typography variant="caption" sx={{ color: "text.secondary" }}>
+        How often to check the weather along the route. Shorter catches more local storms.
       </Typography>
       <Controller
         name="interval_miles"
@@ -54,14 +57,20 @@ export interface TripModeSwitchesProps {
 
 export function TripModeSwitches({ control }: TripModeSwitchesProps) {
   return (
-    <Stack direction="row" sx={{ justifyContent: "space-between", flexWrap: "wrap" }}>
+    <Stack spacing={1}>
       <Controller
         name="apply_hos_breaks"
         control={control}
         render={({ field }) => (
           <FormControlLabel
+            sx={{ alignItems: "flex-start", mr: 0 }}
             control={<Switch size="small" checked={field.value} onChange={field.onChange} />}
-            label={<Typography variant="caption">FMCSA HOS Breaks</Typography>}
+            label={
+              <SwitchLabel
+                title="FMCSA HOS breaks"
+                description="Adds the required 30-minute and 10-hour rest stops to arrival times."
+              />
+            }
           />
         )}
       />
@@ -70,6 +79,7 @@ export function TripModeSwitches({ control }: TripModeSwitchesProps) {
         control={control}
         render={({ field }) => (
           <FormControlLabel
+            sx={{ alignItems: "flex-start", mr: 0 }}
             control={
               <Switch
                 size="small"
@@ -78,10 +88,34 @@ export function TripModeSwitches({ control }: TripModeSwitchesProps) {
                 onChange={field.onChange}
               />
             }
-            label={<Typography variant="caption">Demo Storm Mode</Typography>}
+            label={
+              <SwitchLabel
+                title="Demo storm mode (testing)"
+                description="Adds a made-up storm so you can see warnings. Not real weather."
+              />
+            }
           />
         )}
       />
+    </Stack>
+  );
+}
+
+function SwitchLabel({
+  title,
+  description,
+}: {
+  readonly title: string;
+  readonly description: string;
+}) {
+  return (
+    <Stack sx={{ pt: 0.25 }}>
+      <Typography variant="caption" sx={{ fontWeight: 600 }}>
+        {title}
+      </Typography>
+      <Typography variant="caption" sx={{ color: "text.secondary" }}>
+        {description}
+      </Typography>
     </Stack>
   );
 }

@@ -1,8 +1,10 @@
-import PlaceOutlinedIcon from "@mui/icons-material/PlaceOutlined";
+import WarningAmberRoundedIcon from "@mui/icons-material/WarningAmberRounded";
 import { Chip, Stack } from "@mui/material";
 import type { RiskLevel, RouteMetrics } from "@/features/routes/routes.schema";
 import { formatMiles } from "@/utils/formatDistance";
 import { listHazardMileage } from "@/utils/riskMileage";
+import { touchHitAreaSx } from "@/theme/touchTargets";
+import { getRiskLabelColor } from "@/utils/mapLayers";
 
 export interface HazardChipsProps {
   readonly metrics: RouteMetrics;
@@ -23,15 +25,18 @@ export function HazardChips({ metrics, routeName, onFocusHazard }: HazardChipsPr
           key={hazard.level}
           size="small"
           variant="outlined"
-          icon={<PlaceOutlinedIcon />}
+          icon={<WarningAmberRoundedIcon />}
           label={`${hazard.label} · ${formatMiles(hazard.miles)}`}
           onClick={() => onFocusHazard(hazard.level)}
           aria-label={`Show first ${hazard.label} stretch on ${routeName}`}
           sx={{
+            ...touchHitAreaSx,
+            overflow: "visible",
             fontWeight: 700,
-            color: hazard.color,
-            borderColor: hazard.color,
-            "& .MuiChip-icon": { color: hazard.color },
+            // Text-safe shade: bright orange/yellow text on white fails contrast.
+            color: getRiskLabelColor(hazard.level),
+            borderColor: getRiskLabelColor(hazard.level),
+            "& .MuiChip-icon": { color: getRiskLabelColor(hazard.level) },
           }}
         />
       ))}
