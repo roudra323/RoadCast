@@ -63,6 +63,7 @@ function RiskScaleCard({ avgRisk }: { readonly avgRisk: number }) {
             key={step.score}
             direction="row"
             spacing={1}
+            useFlexGap
             sx={{ alignItems: "center" }}
           >
             <Box

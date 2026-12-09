@@ -95,7 +95,8 @@ export function MapLayerControl(props: MapLayerControlProps) {
           <Stack
             direction="row"
             spacing={0.75}
-            sx={{ alignItems: "center", flexWrap: "wrap", rowGap: 0.75 }}
+            useFlexGap
+            sx={{ alignItems: "center", flexWrap: "wrap" }}
           >
             <ToggleButtonGroup
               exclusive
@@ -136,7 +137,8 @@ export function MapLayerControl(props: MapLayerControlProps) {
                 </IconButton>
               </span>
             </Tooltip>
-            <Box sx={{ ml: "auto" }}>
+            {/* Flex wrapper centres the button on the row instead of a text baseline. */}
+            <Box sx={{ display: "flex", alignItems: "center" }}>
               <InfoTip label="What these map layers mean" placement="bottom-end">
                 <LayerGuideCard />
               </InfoTip>
