@@ -29,23 +29,6 @@ export const ROUTE_RISK_LINE_COLOR: LineColorPaint = [
   MAP_UI_COLORS.selectedRoute,
 ];
 
-export function getRiskTierColor(riskLevel: RiskLevel | null): string {
-  switch (riskLevel) {
-    case 1:
-      return RISK_COLORS.low;
-    case 2:
-      return RISK_COLORS.moderate;
-    case 3:
-      return RISK_COLORS.high;
-    case 4:
-      return RISK_COLORS.severe;
-    case 5:
-      return RISK_COLORS.noTravel;
-    case null:
-      return MAP_UI_COLORS.unforecasted;
-  }
-}
-
 /** Solid label fill for a tier; always paired with white text (see RISK_LABEL_COLORS). */
 export function getRiskLabelColor(riskLevel: RiskLevel | null): string {
   switch (riskLevel) {
