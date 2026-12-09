@@ -1,4 +1,10 @@
+import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
+import ErrorRoundedIcon from "@mui/icons-material/ErrorRounded";
+import InfoRoundedIcon from "@mui/icons-material/InfoRounded";
+import WarningRoundedIcon from "@mui/icons-material/WarningRounded";
 import { createTheme } from "@mui/material/styles";
+import { createElement } from "react";
+import { COARSE_POINTER, TOUCH_TARGET_PX } from "@/theme/touchTargets";
 
 export const RISK_COLORS = {
   low: "#16a34a",
@@ -8,17 +14,62 @@ export const RISK_COLORS = {
   noTravel: "#7f1d1d",
 } as const;
 
+/**
+ * Darker shade of each risk colour for anything that carries text (chips, callouts, labels):
+ * every one holds white text at WCAG AA (4.5:1). The brighter RISK_COLORS stay for map lines,
+ * dots and bars, where no text sits on them.
+ */
+export const RISK_LABEL_COLORS = {
+  low: "#15803d",
+  moderate: "#a16207",
+  high: "#c2410c",
+  severe: "#b91c1c",
+  noTravel: "#7f1d1d",
+  unforecasted: "#475569",
+} as const;
+
+/**
+ * The one accent hue (the logo's blue). Buttons, the selected route, the origin pin and focus
+ * rings all use it, so the app reads as one product; risk colours stay reserved for weather.
+ */
+export const BRAND_BLUE = {
+  main: "#2563eb",
+  dark: "#1e40af",
+  light: "#dbeafe",
+} as const;
+
 /** Non-risk map chrome colors; destination uses slate so it never reads as a Severe hazard. */
 export const MAP_UI_COLORS = {
-  selectedRoute: "#0f4c5c",
-  selectedRouteCasing: "#0f172a",
-  unselectedRoute: "#64748b",
-  truckMarker: "#1d4ed8",
-  originPin: "#0f4c5c",
+  selectedRoute: BRAND_BLUE.main,
+  selectedRouteCasing: BRAND_BLUE.dark,
+  // Light grey so alternatives sit behind the chosen route.
+  unselectedRoute: "#94a3b8",
+  originPin: BRAND_BLUE.main,
   destinationPin: "#1e293b",
   markerStroke: "#ffffff",
   unforecasted: "#94a3b8",
   uncoveredBar: "#cbd5e1",
+} as const;
+
+/** Top-down tractor-trailer sprite: crimson Class-8 cab, white corrugated 53' trailer. */
+export const TRUCK_SPRITE_COLORS = {
+  shadow: "rgba(15, 23, 42, 0.38)",
+  cabEdgeDark: "#7c0b17",
+  cabShade: "#a5111f",
+  cabBody: "#ea3044",
+  cabMid: "#c81c2f",
+  cabRoof: "#f04a5c",
+  glass: "#0b1220",
+  chrome: "#e5e7eb",
+  hitch: "#262c33",
+  trailerEdge: "#c3ccd6",
+  trailerLight: "#ffffff",
+  trailerMid: "#f5f7fa",
+  trailerSide: "#e3e8ee",
+  trailerOutline: "#8d99a6",
+  trailerRib: "#d3dbe3",
+  trailerDoor: "#b4bfca",
+  beacon: "#40e0d0",
 } as const;
 
 /**
@@ -53,10 +104,13 @@ export const appTheme = createTheme({
   palette: {
     mode: "light",
     primary: {
-      main: "#0f4c5c",
+      main: BRAND_BLUE.main,
+      dark: BRAND_BLUE.dark,
+      light: BRAND_BLUE.light,
     },
+    // Slate, not a second hue: nothing in the app should compete with the brand blue.
     secondary: {
-      main: "#1d4ed8",
+      main: "#475569",
     },
     background: {
       default: "#f8fafc",
@@ -78,6 +132,27 @@ export const appTheme = createTheme({
     },
   },
   components: {
+    MuiCssBaseline: {
+      styleOverrides: {
+        // Selected text uses the brand tint rather than the browser's default blue.
+        "::selection": { backgroundColor: BRAND_BLUE.light, color: "#0f172a" },
+        // MapLibre's zoom buttons are 29px; give fingers a full target on touch screens.
+        [COARSE_POINTER]: {
+          ".maplibregl-ctrl-group button": { width: TOUCH_TARGET_PX, height: TOUCH_TARGET_PX },
+        },
+      },
+    },
+    MuiAlert: {
+      defaultProps: {
+        // Same filled, rounded status icons as the toasts, instead of MUI's outlined defaults.
+        iconMapping: {
+          error: createElement(ErrorRoundedIcon, { fontSize: "inherit" }),
+          warning: createElement(WarningRoundedIcon, { fontSize: "inherit" }),
+          info: createElement(InfoRoundedIcon, { fontSize: "inherit" }),
+          success: createElement(CheckCircleRoundedIcon, { fontSize: "inherit" }),
+        },
+      },
+    },
     MuiButton: {
       styleOverrides: {
         root: {

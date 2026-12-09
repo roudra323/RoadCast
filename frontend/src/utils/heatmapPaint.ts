@@ -48,7 +48,7 @@ function buildRawLegend(metric: RawWeatherMetric): readonly LegendStop[] {
 export const HEATMAP_LEGEND_STOPS: Record<HeatmapMetric, readonly LegendStop[]> = {
   risk: [
     { label: "Low", color: RISK_COLORS.low },
-    { label: "Mod", color: RISK_COLORS.moderate },
+    { label: "Moderate", color: RISK_COLORS.moderate },
     { label: "High", color: RISK_COLORS.high },
     { label: "Severe", color: RISK_COLORS.severe },
     { label: "No Travel", color: RISK_COLORS.noTravel },
