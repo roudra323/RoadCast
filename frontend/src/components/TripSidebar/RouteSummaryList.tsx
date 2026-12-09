@@ -1,5 +1,6 @@
-import { Box, CircularProgress, Skeleton, Stack, Typography } from "@mui/material";
+import { Box, CircularProgress, Stack, Typography } from "@mui/material";
 import { RouteCard } from "@/components/TripSidebar/RouteCard";
+import { RouteCardSkeleton } from "@/components/TripSidebar/RouteCardSkeleton";
 import type { EvaluatedRoute, RiskLevel } from "@/features/routes/routes.schema";
 import { getUtcInstantTzAbbreviation } from "@/utils/formatTime";
 import { compareToFastestRoute } from "@/utils/routeComparison";
@@ -19,6 +20,9 @@ export interface RouteSummaryListProps {
   readonly onFocusHazard: (routeId: string, level: RiskLevel) => void;
 }
 
+/** The backend returns at most three routes, so three placeholders hold the list's final height. */
+const SKELETON_CARD_COUNT = 3;
+
 /** Departure and arrival time-zone abbreviations, e.g. "MST" or "MST → PST". */
 function buildTimezoneSummary(props: RouteSummaryListProps): string {
   const { departureUtcIso, originTz, destinationTz, routes } = props;
@@ -35,9 +39,9 @@ export function RouteSummaryList(props: RouteSummaryListProps) {
 
   if (isInitialLoading) {
     return (
-      <Stack spacing={1.5} aria-label="Loading route options">
-        {[1, 2, 3].map((slot) => (
-          <Skeleton key={slot} variant="rounded" height={120} sx={{ borderRadius: "12px" }} />
+      <Stack spacing={1.25} role="status" aria-label="Loading route options">
+        {Array.from({ length: SKELETON_CARD_COUNT }, (_unused, slot) => (
+          <RouteCardSkeleton key={slot} />
         ))}
       </Stack>
     );
