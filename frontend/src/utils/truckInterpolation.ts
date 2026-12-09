@@ -1,5 +1,9 @@
 import type { Checkpoint, EvaluatedRoute } from "@/features/routes/routes.schema";
-import { type PolylineMeasure, pointAlongPolyline } from "@/utils/routeGeometry";
+import {
+  headingAlongPolyline,
+  type PolylineMeasure,
+  pointAlongPolyline,
+} from "@/utils/routeGeometry";
 
 export type TruckStatus = "waiting" | "en_route" | "arrived";
 
@@ -12,6 +16,8 @@ export interface TruckSnapshot {
   /** Signed seconds between the slider instant and departure (negative before departure). */
   readonly secondsFromDeparture: number;
   readonly status: TruckStatus;
+  /** Compass heading of the road under the truck (0 = north), so the icon faces its travel. */
+  readonly headingDeg: number;
   /** Checkpoint nearest the truck, supplying its arrival-time forecast for the callout. */
   readonly checkpoint: Checkpoint;
 }
@@ -91,6 +97,7 @@ export function interpolateTruckPosition(input: TruckInterpolationInput): TruckS
     elapsedSec,
     secondsFromDeparture,
     status: resolveStatus(secondsFromDeparture, route.travel_time_sec),
+    headingDeg: headingAlongPolyline(measure, fraction) ?? 0,
     checkpoint,
   };
 }

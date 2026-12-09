@@ -3,8 +3,10 @@ import { Marker } from "react-map-gl/maplibre";
 import type { Checkpoint } from "@/features/routes/routes.schema";
 import { formatMileMarker } from "@/utils/formatDistance";
 import { formatDurationSeconds, formatUtcInTimeZone } from "@/utils/formatTime";
-import { getRiskTierColor } from "@/utils/mapLayers";
+import { getRiskLabelColor } from "@/utils/mapLayers";
 import type { TruckSnapshot } from "@/utils/truckInterpolation";
+import { readableTextOn } from "@/utils/colorContrast";
+import { quietMarkerWrapper } from "@/utils/markerA11y";
 
 export interface TruckCalloutProps {
   readonly truck: TruckSnapshot;
@@ -12,8 +14,8 @@ export interface TruckCalloutProps {
   readonly destinationTz: string;
 }
 
-/** Lifts the callout clear of the 16px-radius WebGL truck disc beneath it. */
-const CALLOUT_OFFSET_PX: [number, number] = [0, -22];
+/** Lifts the callout clear of the WebGL truck beneath it, whichever way the truck faces. */
+const CALLOUT_OFFSET_PX: [number, number] = [0, -30];
 
 function describeWeather(weather: Checkpoint["weather"]): string {
   if (!weather) {
@@ -38,7 +40,7 @@ function buildContent(truck: TruckSnapshot, arrivalUtcIso: string, destTz: strin
     return {
       chipLabel: "Arrived",
       chipColor: "primary.main",
-      title: `Mi ${formatMileMarker(truck.mileMarker)}`,
+      title: `Mile ${formatMileMarker(truck.mileMarker)}`,
       detail: formatUtcInTimeZone(arrivalUtcIso, destTz),
     };
   }
@@ -46,15 +48,15 @@ function buildContent(truck: TruckSnapshot, arrivalUtcIso: string, destTz: strin
   if (truck.status === "waiting") {
     return {
       chipLabel: `Departs in ${formatDurationSeconds(-truck.secondsFromDeparture)}`,
-      chipColor: getRiskTierColor(null),
+      chipColor: getRiskLabelColor(null),
       title: "At origin",
       detail: weatherLine,
     };
   }
   return {
     chipLabel: checkpoint.risk_label ?? "No Forecast",
-    chipColor: getRiskTierColor(checkpoint.risk_level),
-    title: `Mi ${formatMileMarker(truck.mileMarker)}`,
+    chipColor: getRiskLabelColor(checkpoint.risk_level),
+    title: `Mile ${formatMileMarker(truck.mileMarker)}`,
     detail: weatherLine,
   };
 }
@@ -63,7 +65,13 @@ function buildContent(truck: TruckSnapshot, arrivalUtcIso: string, destTz: strin
 export function TruckCallout({ truck, arrivalUtcIso, destinationTz }: TruckCalloutProps) {
   const content = buildContent(truck, arrivalUtcIso, destinationTz);
   return (
-    <Marker longitude={truck.lon} latitude={truck.lat} anchor="bottom" offset={CALLOUT_OFFSET_PX}>
+    <Marker
+      ref={(marker) => quietMarkerWrapper(marker, { decorative: true })}
+      longitude={truck.lon}
+      latitude={truck.lat}
+      anchor="bottom"
+      offset={CALLOUT_OFFSET_PX}
+    >
       <Paper
         role="status"
         aria-live="off"
@@ -85,7 +93,8 @@ export function TruckCallout({ truck, arrivalUtcIso, destinationTz }: TruckCallo
                 fontSize: "0.68rem",
                 fontWeight: 700,
                 bgcolor: content.chipColor,
-                color: "common.white",
+                // Theme paths such as "primary.main" are dark fills, so they keep white text.
+                color: readableTextOn(content.chipColor),
               }}
             />
             <Typography variant="caption" sx={{ fontWeight: 700, lineHeight: 1.1 }}>

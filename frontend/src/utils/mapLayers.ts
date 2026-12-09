@@ -1,7 +1,7 @@
 import type { Feature, FeatureCollection, LineString, Point } from "geojson";
 import type { LineLayerSpecification } from "react-map-gl/maplibre";
 import type { Checkpoint, EvaluatedRoute, RiskLevel } from "@/features/routes/routes.schema";
-import { MAP_UI_COLORS, RISK_COLORS } from "@/theme/theme";
+import { MAP_UI_COLORS, RISK_COLORS, RISK_LABEL_COLORS } from "@/theme/theme";
 
 export type LineColorPaint = Exclude<
   NonNullable<LineLayerSpecification["paint"]>["line-color"],
@@ -43,6 +43,24 @@ export function getRiskTierColor(riskLevel: RiskLevel | null): string {
       return RISK_COLORS.noTravel;
     case null:
       return MAP_UI_COLORS.unforecasted;
+  }
+}
+
+/** Solid label fill for a tier; always paired with white text (see RISK_LABEL_COLORS). */
+export function getRiskLabelColor(riskLevel: RiskLevel | null): string {
+  switch (riskLevel) {
+    case 1:
+      return RISK_LABEL_COLORS.low;
+    case 2:
+      return RISK_LABEL_COLORS.moderate;
+    case 3:
+      return RISK_LABEL_COLORS.high;
+    case 4:
+      return RISK_LABEL_COLORS.severe;
+    case 5:
+      return RISK_LABEL_COLORS.noTravel;
+    case null:
+      return RISK_LABEL_COLORS.unforecasted;
   }
 }
 
@@ -122,9 +140,9 @@ export function buildCheckpointsGeoJson(
 }
 
 export function buildTruckGeoJson(
-  coords: { readonly lat: number; readonly lon: number } | null,
+  truck: { readonly lat: number; readonly lon: number; readonly headingDeg: number } | null,
 ): FeatureCollection<Point> | null {
-  if (!coords) {
+  if (!truck) {
     return null;
   }
   return {
@@ -134,9 +152,9 @@ export function buildTruckGeoJson(
         type: "Feature",
         geometry: {
           type: "Point",
-          coordinates: [coords.lon, coords.lat],
+          coordinates: [truck.lon, truck.lat],
         },
-        properties: {},
+        properties: { heading_deg: truck.headingDeg },
       },
     ],
   };

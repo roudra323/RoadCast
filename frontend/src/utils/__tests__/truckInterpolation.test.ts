@@ -36,6 +36,8 @@ describe("interpolateTruckPosition", () => {
     expect(snapshot?.mileMarker).toBeCloseTo(25, 5);
     expect(snapshot?.lon).toBeCloseTo(0.5, 2);
     expect(snapshot?.lat).toBeCloseTo(0, 5);
+    // First leg runs east.
+    expect(snapshot?.headingDeg).toBeCloseTo(90, 3);
     // Exactly halfway between checkpoints 0 and 1 -> the upcoming checkpoint's forecast.
     expect(snapshot?.checkpoint.index).toBe(1);
   });
@@ -61,6 +63,8 @@ describe("interpolateTruckPosition", () => {
     expect(snapshot?.elapsedSec).toBe(7200);
     expect(snapshot?.lon).toBeCloseTo(1, 5);
     expect(snapshot?.lat).toBeCloseTo(1, 5);
+    // Parked facing the way it drove in: the last leg runs north.
+    expect(snapshot?.headingDeg).toBeCloseTo(0, 3);
   });
 
   it("returns null without checkpoints or with unparsable timestamps", () => {

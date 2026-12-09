@@ -4,6 +4,7 @@ import {
   Layer,
   type LineLayerSpecification,
   Source,
+  type SymbolLayerSpecification,
 } from "react-map-gl/maplibre";
 import { MAP_UI_COLORS } from "@/theme/theme";
 import { CHECKPOINT_CIRCLE_PAINT } from "@/utils/checkpointPaint";
@@ -20,12 +21,16 @@ export interface CorridorMapLayersProps {
   readonly truckGeoJson: FeatureCollection<Point> | null;
 }
 
-const TRUCK_DISC_PAINT = {
-  "circle-radius": 16,
-  "circle-color": MAP_UI_COLORS.truckMarker,
-  "circle-stroke-width": 2.5,
-  "circle-stroke-color": MAP_UI_COLORS.markerStroke,
-} as const;
+/** Top-down rig that turns with the road and grows a little as you zoom in. */
+const TRUCK_LAYOUT: NonNullable<SymbolLayerSpecification["layout"]> = {
+  "icon-image": TRUCK_ICON_ID,
+  "icon-rotate": ["get", "heading_deg"],
+  "icon-rotation-alignment": "map",
+  "icon-pitch-alignment": "map",
+  "icon-size": ["interpolate", ["linear"], ["zoom"], 4, 0.75, 10, 1.15],
+  "icon-allow-overlap": true,
+  "icon-ignore-placement": true,
+};
 
 const UNSELECTED_ROUTE_PAINT: NonNullable<LineLayerSpecification["paint"]> = {
   "line-color": MAP_UI_COLORS.unselectedRoute,
@@ -91,16 +96,7 @@ export function CorridorMapLayers({
 
       {truckGeoJson ? (
         <Source id="truck-position" type="geojson" data={truckGeoJson}>
-          <Layer id="truck-position-disc" type="circle" paint={TRUCK_DISC_PAINT} />
-          <Layer
-            id="truck-position-glyph"
-            type="symbol"
-            layout={{
-              "icon-image": TRUCK_ICON_ID,
-              "icon-allow-overlap": true,
-              "icon-ignore-placement": true,
-            }}
-          />
+          <Layer id="truck-position-sprite" type="symbol" layout={TRUCK_LAYOUT} />
         </Source>
       ) : null}
     </>

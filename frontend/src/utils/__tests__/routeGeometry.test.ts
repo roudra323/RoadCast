@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { haversineKm, measurePolyline, pointAlongPolyline } from "@/utils/routeGeometry";
+import {
+  bearingDeg,
+  haversineKm,
+  headingAlongPolyline,
+  measurePolyline,
+  pointAlongPolyline,
+} from "@/utils/routeGeometry";
 
 describe("routeGeometry", () => {
   it("computes great-circle distance (1 degree of latitude ~ 111.2 km)", () => {
@@ -35,5 +41,52 @@ describe("routeGeometry", () => {
   it("handles empty and single-vertex polylines without dividing by zero", () => {
     expect(pointAlongPolyline(measurePolyline([]), 0.5)).toBeNull();
     expect(pointAlongPolyline(measurePolyline([[5, 5]]), 0.5)).toEqual([5, 5]);
+  });
+
+  it("gives compass bearings clockwise from north", () => {
+    expect(bearingDeg([0, 0], [0, 1])).toBeCloseTo(0, 5);
+    expect(bearingDeg([0, 0], [1, 0])).toBeCloseTo(90, 5);
+    expect(bearingDeg([0, 0], [0, -1])).toBeCloseTo(180, 5);
+    expect(bearingDeg([0, 0], [-1, 0])).toBeCloseTo(270, 5);
+    expect(bearingDeg([0, 0], [1, 1])).toBeCloseTo(45, 0);
+  });
+
+  it("faces down the road around the point and keeps the end direction at either end", () => {
+    // East along the equator, then north: equal legs, so the corner is the midpoint.
+    const measure = measurePolyline([
+      [0, 0],
+      [1, 0],
+      [1, 1],
+    ]);
+    expect(headingAlongPolyline(measure, 0.25)).toBeCloseTo(90, 3);
+    expect(headingAlongPolyline(measure, 0.75)).toBeCloseTo(0, 3);
+    expect(headingAlongPolyline(measure, 1)).toBeCloseTo(0, 3);
+    expect(headingAlongPolyline(measure, -1)).toBeCloseTo(90, 3);
+  });
+
+  it("ignores a tiny sideways jog in the road line", () => {
+    // Westbound road with a 20 m jog to the east-north-east in the middle of it.
+    const measure = measurePolyline([
+      [0, 0],
+      [-0.5, 0],
+      [-0.4998, 0.0001],
+      [-1, 0.0001],
+    ]);
+    const heading = headingAlongPolyline(measure, 0.5) ?? 0;
+    expect(Math.abs(heading - 270)).toBeLessThan(1);
+  });
+
+  it("has no heading for polylines shorter than one edge", () => {
+    expect(headingAlongPolyline(measurePolyline([]), 0.5)).toBeNull();
+    expect(headingAlongPolyline(measurePolyline([[5, 5]]), 0.5)).toBeNull();
+    expect(
+      headingAlongPolyline(
+        measurePolyline([
+          [5, 5],
+          [5, 5],
+        ]),
+        0.5,
+      ),
+    ).toBeNull();
   });
 });

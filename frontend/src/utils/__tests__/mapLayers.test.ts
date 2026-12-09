@@ -113,8 +113,8 @@ describe("mapLayers utilities", () => {
 
   it("wraps the truck position in a one-point collection, or null when absent", () => {
     expect(buildTruckGeoJson(null)).toBeNull();
-    expect(buildTruckGeoJson({ lat: 34, lon: -118 })?.features[0]?.geometry.coordinates).toEqual([
-      -118, 34,
-    ]);
+    const truck = buildTruckGeoJson({ lat: 34, lon: -118, headingDeg: 135 })?.features[0];
+    expect(truck?.geometry.coordinates).toEqual([-118, 34]);
+    expect(truck?.properties).toEqual({ heading_deg: 135 });
   });
 });

@@ -73,3 +73,35 @@ export function pointAlongPolyline(measure: PolylineMeasure, fraction: number): 
   const t = edgeKm > 0 ? (targetKm - startKm) / edgeKm : 0;
   return [start[0] + t * (end[0] - start[0]), start[1] + t * (end[1] - start[1])];
 }
+
+/** Initial great-circle bearing from `a` to `b`, in degrees clockwise from north (0..360). */
+export function bearingDeg(a: LonLat, b: LonLat): number {
+  const lat1 = toRadians(a[1]);
+  const lat2 = toRadians(b[1]);
+  const dLon = toRadians(b[0] - a[0]);
+  const y = Math.sin(dLon) * Math.cos(lat2);
+  const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLon);
+  return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
+}
+
+/** Look this far behind and ahead of the truck so tiny zigzags in the road line don't spin it. */
+const HEADING_WINDOW_KM = 1.5;
+
+/**
+ * Compass heading of the road around the point `fraction` of the way along the polyline,
+ * measured from a little behind it to a little ahead, so the truck faces down the road.
+ * At either end the window is cut short and keeps the end edge's direction.
+ */
+export function headingAlongPolyline(measure: PolylineMeasure, fraction: number): number | null {
+  if (measure.coords.length < 2 || measure.totalKm <= 0) {
+    return null;
+  }
+  const clamped = Math.min(1, Math.max(0, Number.isFinite(fraction) ? fraction : 0));
+  const windowFraction = HEADING_WINDOW_KM / measure.totalKm;
+  const behind = pointAlongPolyline(measure, clamped - windowFraction);
+  const ahead = pointAlongPolyline(measure, clamped + windowFraction);
+  if (!behind || !ahead || (behind[0] === ahead[0] && behind[1] === ahead[1])) {
+    return null;
+  }
+  return bearingDeg(behind, ahead);
+}
