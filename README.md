@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/roudra323/RoadCast/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/roudra323/RoadCast/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/roudra323/RoadCast/actions/workflows/ci.yml"><img alt="CI/CD" src="https://github.com/roudra323/RoadCast/actions/workflows/ci.yml/badge.svg"></a>
   <img alt="Python 3.12" src="https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white">
   <img alt="Django 5" src="https://img.shields.io/badge/Django-5-092E20?logo=django&logoColor=white">
   <img alt="React 18" src="https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black">
@@ -490,8 +490,15 @@ Full request and response schemas are in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Deployment and CI/CD
 
-**CI is live:** [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every pull request and
-every push to `main`:
+One pipeline, [`.github/workflows/ci.yml`](.github/workflows/ci.yml), runs on every pull request and
+every push to `main`. CI checks every change; CD deploys the backend only after those checks pass.
+
+```text
+pull request ──► CI: backend gates · frontend gates (×2 time zones) · Docker build
+push to main ──► CI ──(all backend gates green)──► CD: deploy-backend.yml ──► Azure
+```
+
+### CI: quality gates
 
 | Job | What it runs |
 | :--- | :--- |
@@ -502,15 +509,30 @@ every push to `main`:
 On pull requests, backend jobs are skipped when only `frontend/` changed and vice versa. No API keys
 are needed; the tests mock TomTom and Open-Meteo.
 
-**Deployment (planned):**
+### CD: backend to Azure Container Apps
 
-- **Backend:** container on Azure, built from [`backend/Dockerfile`](backend/Dockerfile) (Gunicorn,
-  non-root user).
-- **Frontend:** static build on Vercel, with `VITE_API_BASE_URL` pointing at the backend and that
-  origin added to `CORS_ALLOWED_ORIGINS`.
-- **CD:** a GitHub Actions workflow that, after CI passes on `main`, builds the backend image,
-  deploys it to Azure (OIDC login, no stored Azure password) and checks `/api/health`. Vercel
-  deploys the frontend from `main` and gives each pull request a preview link.
+[`.github/workflows/deploy-backend.yml`](.github/workflows/deploy-backend.yml) is a reusable workflow
+that `ci.yml` calls on `main` when the backend changed (or when run by hand):
+
+1. **Build and push** the image to GitHub Container Registry as
+   `ghcr.io/roudra323/roadcast-backend`, tagged with the commit SHA.
+2. **Sign in to Azure with OIDC.** GitHub issues a short-lived token for the run; Azure accepts it
+   only for this repository's `production` environment. No Azure password is stored anywhere, and
+   the deploy identity can only manage the `RoadCast` resource group.
+3. **Roll out** a new Container App revision named after the commit, so any revision can be
+   identified and rolled back.
+4. **Smoke test** `GET /api/health`; the job fails if the new revision doesn't become healthy.
+
+| Azure resource | Configuration |
+| :--- | :--- |
+| Container App `roadcast-api` | Central India, 0.25 vCPU / 0.5 GiB, exactly one replica (keeps the in-memory cache and weather-quota counter coherent), public HTTPS |
+| Secrets | `TOMTOM_API_KEY` and `DJANGO_SECRET_KEY` stored as Container App secrets, never in GitHub or the image |
+
+### Frontend (planned)
+
+Vercel's GitHub integration will build `frontend/` on every push to `main` and give each pull request
+a preview link, with `VITE_API_BASE_URL` pointing at the backend and the Vercel origin added to the
+backend's `CORS_ALLOWED_ORIGINS`.
 
 ---
 
