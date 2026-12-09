@@ -5,6 +5,7 @@ import {
   type AnalyzeRouteResponse,
 } from "./routes.schema";
 
+/** Request ranked, weather-scored truck routes for a trip and validate the response. */
 export async function analyzeRoutes(
   payload: AnalyzeRouteRequest,
   signal?: AbortSignal,

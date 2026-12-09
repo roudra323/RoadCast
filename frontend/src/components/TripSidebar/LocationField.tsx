@@ -28,6 +28,7 @@ export interface LocationFieldProps {
   readonly onPlaceChange?: (place: PickedPlace | null) => void;
 }
 
+/** Place search box with debounced geocoding; hides suggestions too close to the other endpoint. */
 export function LocationField({
   name,
   label,

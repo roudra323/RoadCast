@@ -10,11 +10,13 @@ export const HEATMAP_METRIC_PREFIX: Record<HeatmapMetric, "r" | "w" | "p" | "s">
   snow: "s",
 } as const;
 
+/** Feature property holding a metric at an hour, e.g. "r12" for risk at +12h. */
 export function getHeatmapPropertyKey(metric: HeatmapMetric, hourIndex: number): string {
   const clampedHour = Math.max(0, Math.floor(hourIndex));
   return `${HEATMAP_METRIC_PREFIX[metric]}${clampedHour}`;
 }
 
+/** Flatten one grid cell's hourly series into r/w/p/s properties so the slider only changes paint. */
 function buildCellHourProperties(
   point: HeatmapPayload["points"][number],
   hours: number,

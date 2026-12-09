@@ -11,6 +11,7 @@ export interface AdvisoryBannerProps {
   readonly onRetry: () => void;
 }
 
+/** Alerts for demo storm mode, a recommended delay, stale weather, missing heatmap, route notices and request errors. */
 export function AdvisoryBanner({
   demoStormActive,
   delayRecommended,

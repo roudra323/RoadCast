@@ -61,6 +61,7 @@ function lookupMileAtElapsed(checkpoints: readonly Checkpoint[], elapsedSec: num
   return { mileMarker: last.mile_marker, checkpoint: last };
 }
 
+/** Waiting before departure, arrived after the travel time, en route in between. */
 function resolveStatus(secondsFromDeparture: number, travelTimeSec: number): TruckStatus {
   if (secondsFromDeparture < 0) return "waiting";
   if (secondsFromDeparture >= travelTimeSec) return "arrived";

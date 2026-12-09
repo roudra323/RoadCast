@@ -10,6 +10,7 @@ export interface PolylineMeasure {
 
 const EARTH_RADIUS_KM = 6371.0088;
 
+/** Degrees to radians. */
 function toRadians(deg: number): number {
   return (deg * Math.PI) / 180;
 }

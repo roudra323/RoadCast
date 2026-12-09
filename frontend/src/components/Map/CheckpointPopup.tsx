@@ -40,6 +40,7 @@ interface ReadingRow {
   readonly value: string;
 }
 
+/** Label/value rows for a checkpoint's wind, gusts, rain and snow readings. */
 function buildReadingRows(weather: NonNullable<Checkpoint["weather"]>): readonly ReadingRow[] {
   return [
     { label: "Sustained wind", value: `${weather.wind_mph.toFixed(1)} mph` },

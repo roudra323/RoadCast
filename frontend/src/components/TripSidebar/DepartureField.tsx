@@ -26,6 +26,7 @@ const THIN_SCROLLBAR_SX = {
 
 const PICKER_OPEN_STEP_MIN = 15;
 
+/** Departure date-time picker in the origin's local clock, limited to now through the next 7 days. */
 export function DepartureField({ control, originTz, errorMessage }: DepartureFieldProps) {
   const { field } = useController({ name: "departure_local", control });
   // Pickers run in "UTC" mode as a carrier for raw origin wall clocks (see parseDepartureLocal).

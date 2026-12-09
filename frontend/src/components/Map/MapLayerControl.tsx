@@ -37,6 +37,7 @@ const METRIC_OPTIONS: readonly { readonly value: HeatmapMetric; readonly label: 
   { value: "snow", label: "Snow" },
 ];
 
+/** Colour key for the selected weather layer. */
 function LegendRow({ metric }: { readonly metric: HeatmapMetric }) {
   return (
     <Stack

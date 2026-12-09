@@ -85,6 +85,7 @@ export function getDefaultDepartureLocal(
   return `${wallClock.slice(0, 14)}${snappedMinute}`;
 }
 
+/** Date to read a zone's abbreviation on: the departure date (at noon or later, so it never slips a day), or now. */
 function parseLocalDateAnchor(departureLocal?: string): Date {
   if (!departureLocal) {
     return new Date();
@@ -102,6 +103,7 @@ function parseLocalDateAnchor(departureLocal?: string): Date {
   return new Date(Date.UTC(year, month - 1, day, Math.max(hour, 12), minute));
 }
 
+/** Zone abbreviation (e.g. MST or MDT) on the departure date, so daylight saving is right. */
 export function getTimeZoneAbbreviation(ianaTimeZone: string, departureLocal?: string): string {
   try {
     const anchorDate = parseLocalDateAnchor(departureLocal);
@@ -116,6 +118,7 @@ export function getTimeZoneAbbreviation(ianaTimeZone: string, departureLocal?: s
   }
 }
 
+/** Zone abbreviation in effect at a UTC instant. */
 export function getUtcInstantTzAbbreviation(utcIsoString: string, ianaTimeZone: string): string {
   const date = new Date(utcIsoString);
   if (Number.isNaN(date.getTime())) {
@@ -134,6 +137,7 @@ export function getUtcInstantTzAbbreviation(utcIsoString: string, ianaTimeZone: 
   }
 }
 
+/** Format a UTC instant as a short date and time in the given zone, e.g. "Dec 11, 6:47 AM MST". */
 export function formatUtcInTimeZone(utcIsoString: string, ianaTimeZone: string): string {
   const date = new Date(utcIsoString);
   if (Number.isNaN(date.getTime())) {
@@ -153,6 +157,7 @@ export function formatUtcInTimeZone(utcIsoString: string, ianaTimeZone: string):
   }
 }
 
+/** Duration as "45m" or "8h 02m"; negatives show as 0m. */
 export function formatDurationSeconds(totalSeconds: number): string {
   const clamped = Math.max(0, Math.round(totalSeconds));
   const hours = Math.floor(clamped / 3600);

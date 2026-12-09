@@ -13,6 +13,7 @@ export interface CheckpointFocusRequest extends CheckpointSelection {
   readonly nonce: number;
 }
 
+/** Checkpoint hover and pinned popups, route clicks, and the pointer cursor; a hazard focus request pins its checkpoint. */
 export function useMapInteraction(
   selectedRoute: EvaluatedRoute | null,
   onSelectRoute: (routeId: string) => void,

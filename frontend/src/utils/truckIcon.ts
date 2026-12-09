@@ -17,6 +17,7 @@ function sideLitGradient(ctx: Ctx, x0: number, x1: number, stops: readonly strin
   return gradient;
 }
 
+/** Fill a rounded rectangle on the canvas. */
 function fillRoundRect(ctx: Ctx, x: number, y: number, w: number, h: number, r: number) {
   ctx.beginPath();
   ctx.roundRect(x, y, w, h, r);

@@ -19,6 +19,7 @@ export interface RouteSummaryListProps {
   readonly onFocusHazard: (routeId: string, level: RiskLevel) => void;
 }
 
+/** Departure and arrival time-zone abbreviations, e.g. "MST" or "MST → PST". */
 function buildTimezoneSummary(props: RouteSummaryListProps): string {
   const { departureUtcIso, originTz, destinationTz, routes } = props;
   const arrivalIso = routes[0]?.arrival_utc;

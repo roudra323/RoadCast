@@ -30,6 +30,7 @@ export class ApiError extends Error {
   }
 }
 
+/** Error code to use when the server's error body is missing or unreadable. */
 function fallbackCodeFor(status: number | null): string {
   if (status === 429) return "rate_limited";
   if (status !== null && status >= 500) return "internal_error";
@@ -37,6 +38,7 @@ function fallbackCodeFor(status: number | null): string {
   return "network_error";
 }
 
+/** Readable message for a timeout, no response, or a bare HTTP status. */
 function fallbackMessageFor(status: number | null, axiosCode: string | undefined): string {
   if (axiosCode === "ECONNABORTED") {
     return "The request timed out while waiting for the server.";

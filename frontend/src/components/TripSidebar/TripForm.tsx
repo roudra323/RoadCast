@@ -24,6 +24,7 @@ export interface TripFormProps {
   readonly onPlaceChange?: (role: "origin" | "destination", place: PickedPlace | null) => void;
 }
 
+/** Trip planner form: origin, destination, departure, cargo weight, interval and options, validated with Zod. */
 export function TripForm({
   initialTrip,
   isSubmitting,

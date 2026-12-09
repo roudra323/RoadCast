@@ -19,6 +19,7 @@ export interface EndpointPinInput {
   readonly pickedDestination: PickedPlace | null;
 }
 
+/** Picked place as a `[lon, lat]` pair, or null. */
 function toLonLat(place: PickedPlace | null): LonLat | null {
   return place ? [place.lon, place.lat] : null;
 }

@@ -38,6 +38,7 @@ const RAW_METRIC_LABELS: Record<RawWeatherMetric, readonly string[]> = {
   snow: ["None", "0.5", "1.0", "2.0", "3.0+ in/h"],
 };
 
+/** Legend stops for a raw weather layer (wind, rain or snow). */
 function buildRawLegend(metric: RawWeatherMetric): readonly LegendStop[] {
   return RAW_METRIC_LABELS[metric].map((label, i) => ({
     label,

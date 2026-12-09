@@ -17,6 +17,7 @@ export interface TruckCalloutProps {
 /** Lifts the callout clear of the WebGL truck beneath it, whichever way the truck faces. */
 const CALLOUT_OFFSET_PX: [number, number] = [0, -30];
 
+/** One-line weather summary: wind always, rain and snow only when they are falling. */
 function describeWeather(weather: Checkpoint["weather"]): string {
   if (!weather) {
     return "Forecast beyond horizon";
@@ -34,6 +35,7 @@ interface CalloutContent {
   readonly detail: string;
 }
 
+/** Chip, title and detail for the callout in its waiting, en-route or arrived state. */
 function buildContent(truck: TruckSnapshot, arrivalUtcIso: string, destTz: string): CalloutContent {
   const { checkpoint } = truck;
   if (truck.status === "arrived") {

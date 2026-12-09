@@ -1,6 +1,7 @@
 const DARK_TEXT = "#0f172a";
 const LIGHT_TEXT = "#ffffff";
 
+/** Convert one 0–255 sRGB channel to linear light, per WCAG. */
 function channelToLinear(channel: number): number {
   const srgb = channel / 255;
   return srgb <= 0.039_28 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
@@ -16,6 +17,7 @@ export function relativeLuminance(hex: string): number | null {
   return 0.2126 * (r ?? 0) + 0.7152 * (g ?? 0) + 0.0722 * (b ?? 0);
 }
 
+/** WCAG contrast ratio (1–21) between two `#rrggbb` colours; null if either is not hex. */
 export function contrastRatio(a: string, b: string): number | null {
   const la = relativeLuminance(a);
   const lb = relativeLuminance(b);

@@ -6,6 +6,7 @@ export const routeKeys = {
   analyze: (params: AnalyzeRouteRequest | null) => ["routes", "analyze", params] as const,
 };
 
+/** Route analysis for the submitted trip; keeps the previous results on screen while a new trip loads. */
 export function useRouteAnalysisQuery(submittedParams: AnalyzeRouteRequest | null) {
   return useQuery({
     queryKey: routeKeys.analyze(submittedParams),

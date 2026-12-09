@@ -27,6 +27,7 @@ let toasts: readonly Toast[] = [];
 let nextId = 1;
 const listeners = new Set<Listener>();
 
+/** Replace the toast list and notify every subscriber. */
 function emit(next: readonly Toast[]): void {
   toasts = next;
   for (const listener of listeners) listener();
@@ -51,16 +52,19 @@ export function pushToast(input: ToastInput): number {
   return toast.id;
 }
 
+/** Remove one toast; does nothing if it is already gone. */
 export function dismissToast(id: number): void {
   if (toasts.some((toast) => toast.id === id)) {
     emit(toasts.filter((toast) => toast.id !== id));
   }
 }
 
+/** Remove every toast. */
 export function clearToasts(): void {
   emit([]);
 }
 
+/** Listen for toast changes (for useSyncExternalStore); returns an unsubscribe function. */
 export function subscribeToasts(listener: Listener): () => void {
   listeners.add(listener);
   return () => {
@@ -68,6 +72,7 @@ export function subscribeToasts(listener: Listener): () => void {
   };
 }
 
+/** Current toast list (for useSyncExternalStore). */
 export function getToastSnapshot(): readonly Toast[] {
   return toasts;
 }

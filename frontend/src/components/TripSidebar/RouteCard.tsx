@@ -28,6 +28,7 @@ export interface RouteCardProps {
   readonly onFocusHazard: (routeId: string, level: RiskLevel) => void;
 }
 
+/** Small chip with the time and distance difference from the fastest route, or "Fastest". */
 function DeltaChip({ delta }: { readonly delta: FastestRouteDelta | undefined }) {
   if (!delta) {
     return null;

@@ -42,6 +42,7 @@ export function AvgRiskInfo({ avgRisk }: AvgRiskInfoProps) {
   );
 }
 
+/** Tooltip card explaining the 1–5 risk scale, with the tier nearest this route's average marked. */
 function RiskScaleCard({ avgRisk }: { readonly avgRisk: number }) {
   // Marks the tier this route's average sits closest to.
   const nearestScore = Math.round(avgRisk);

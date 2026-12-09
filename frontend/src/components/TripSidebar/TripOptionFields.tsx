@@ -14,6 +14,7 @@ export interface IntervalToggleFieldProps {
   readonly control: Control<TripFormValues>;
 }
 
+/** Checkpoint interval picker: 10, 25 or 50 miles between weather checks. */
 export function IntervalToggleField({ control }: IntervalToggleFieldProps) {
   return (
     <Stack spacing={0.5}>
@@ -55,6 +56,7 @@ export interface TripModeSwitchesProps {
   readonly control: Control<TripFormValues>;
 }
 
+/** Switches for FMCSA hours-of-service breaks and demo storm mode. */
 export function TripModeSwitches({ control }: TripModeSwitchesProps) {
   return (
     <Stack spacing={1}>
@@ -101,6 +103,7 @@ export function TripModeSwitches({ control }: TripModeSwitchesProps) {
   );
 }
 
+/** Switch label with a bold title and a one-line description. */
 function SwitchLabel({
   title,
   description,

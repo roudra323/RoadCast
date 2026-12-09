@@ -30,6 +30,7 @@ export interface DepartureWindow {
   readonly latestLocal: string;
 }
 
+/** Allowed departure range in the origin's wall clock: now until 7 days ahead. */
 export function getDepartureWindow(originTz: string, nowMs: number = Date.now()): DepartureWindow {
   return {
     earliestLocal: getOriginNowWallClock(originTz, nowMs),

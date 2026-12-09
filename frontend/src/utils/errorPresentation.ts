@@ -108,6 +108,7 @@ const FALLBACK_COPY: CodeCopy = {
   retryable: true,
 };
 
+/** Positive `retry_after_sec` from an error's details, or null. */
 function readRetryAfterSec(details: unknown): number | null {
   if (typeof details !== "object" || details === null || !("retry_after_sec" in details)) {
     return null;
@@ -116,6 +117,7 @@ function readRetryAfterSec(details: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null;
 }
 
+/** Combine an error code and message with the matching user-facing copy. */
 function present(code: string, message: string, retryAfterSec: number | null): ErrorPresentation {
   const copy = CODE_COPY[code] ?? FALLBACK_COPY;
   return { code, message, retryAfterSec, ...copy };

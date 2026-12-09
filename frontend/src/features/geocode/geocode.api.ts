@@ -1,6 +1,7 @@
 import { apiClient } from "@/lib/axios";
 import { geocodeResponseSchema, type GeocodeMatch } from "./geocode.schema";
 
+/** Search places through the backend geocoder and validate the matches. */
 export async function fetchGeocodeMatches(
   query: string,
   signal?: AbortSignal,

@@ -21,6 +21,7 @@ export function buildPlaybackWindow(departHour: number | null): PlaybackWindow {
   };
 }
 
+/** Forecast hours played per real second at the given speed. */
 export function hoursPerSecond(speed: number): number {
   return FORECAST_HOURS_PER_SEC_AT_1X * speed;
 }

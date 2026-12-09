@@ -46,6 +46,7 @@ export interface MapCanvasProps {
   readonly onMetricChange: (nextMetric: HeatmapMetric) => void;
 }
 
+/** The MapLibre map: corridor layers, pins, route tags, truck and hazard callouts, popups and layer controls. */
 export function MapCanvas(props: MapCanvasProps) {
   const { routes, selectedRouteId, heatmap, focusRequest, onSelectRoute } = props;
   const mapRef = useRef<MapRef | null>(null);

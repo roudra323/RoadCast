@@ -11,6 +11,7 @@ export interface TripSummaryBarProps {
 
 const WEIGHT_FORMAT = new Intl.NumberFormat("en-US");
 
+/** Second line of the trip summary: departure with time zone, cargo weight and check interval. */
 function buildTripDetails(trip: AnalyzeRouteRequest): string {
   const tzBadge = trip.origin.timezone
     ? ` ${getTimeZoneAbbreviation(trip.origin.timezone, trip.departure_local)}`

@@ -32,6 +32,7 @@ export interface ToastCardProps {
   readonly onDismiss: () => void;
 }
 
+/** One toast: severity icon, message, optional retry action, dismiss button and auto-hide countdown bar. */
 export function ToastCard({ toast, onDismiss }: ToastCardProps) {
   const autoHideMs = toast.autoHideMs === undefined ? DEFAULT_AUTO_HIDE_MS : toast.autoHideMs;
   const accent = `${toast.severity}.main`;

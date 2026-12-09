@@ -19,6 +19,7 @@ interface PickedPlaces {
 
 const NO_PICKED_PLACES: PickedPlaces = { origin: null, destination: null };
 
+/** Root layout: trip panel (drawer on mobile), full-screen map, and the timeline bar once results exist. */
 export function App() {
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down("md"));

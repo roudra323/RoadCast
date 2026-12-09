@@ -21,6 +21,7 @@ export interface HeatmapTimelineBarProps {
   readonly onToggleSpeed: () => void;
 }
 
+/** Slider marks for departure and arrival; arrival is left off when it falls past +48h. */
 function buildMarks(departHour: number | null, arriveHour: number | null) {
   const marks: { value: number; label: string }[] = [];
   if (departHour !== null) marks.push({ value: departHour, label: "Depart" });

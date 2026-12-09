@@ -64,6 +64,7 @@ export function getRiskLabelColor(riskLevel: RiskLevel | null): string {
   }
 }
 
+/** Bounding box around every route's line, or null when there are no coordinates. */
 export function computeRoutesBounds(routes: readonly EvaluatedRoute[]): LngLatBoundsTuple | null {
   let minLon = Number.POSITIVE_INFINITY;
   let minLat = Number.POSITIVE_INFINITY;
@@ -100,6 +101,7 @@ export function computeRoutesBounds(routes: readonly EvaluatedRoute[]): LngLatBo
   ];
 }
 
+/** All routes as line features, flagged so the selected one draws on top. */
 export function buildRoutesGeoJson(
   routes: readonly EvaluatedRoute[],
   selectedRouteId: string | null,
@@ -120,6 +122,7 @@ export function buildRoutesGeoJson(
   };
 }
 
+/** Checkpoints as point features carrying their index and risk level. */
 export function buildCheckpointsGeoJson(
   checkpoints: readonly Checkpoint[],
 ): FeatureCollection<Point, { index: number; riskLevel: number }> {
@@ -139,6 +142,7 @@ export function buildCheckpointsGeoJson(
   };
 }
 
+/** One-point collection for the truck with its heading, or null when there is no truck. */
 export function buildTruckGeoJson(
   truck: { readonly lat: number; readonly lon: number; readonly headingDeg: number } | null,
 ): FeatureCollection<Point> | null {
@@ -160,6 +164,7 @@ export function buildTruckGeoJson(
   };
 }
 
+/** Risk level of the checkpoint closest to a point (0 when there are none). */
 function findNearestCheckpointRisk(
   lon: number,
   lat: number,
@@ -179,6 +184,7 @@ function findNearestCheckpointRisk(
   return bestRisk;
 }
 
+/** Split the selected route into runs coloured by the nearest checkpoint's risk. */
 export function buildRiskColoredRouteGeoJson(
   route: EvaluatedRoute | null,
 ): FeatureCollection<LineString, { riskLevel: number }> {
