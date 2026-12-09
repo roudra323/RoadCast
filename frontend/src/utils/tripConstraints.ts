@@ -13,6 +13,11 @@ export interface PlacePoint {
   readonly lon: number;
 }
 
+/** A place picked in the trip form, before any route exists; drives the map's draft pins. */
+export interface PickedPlace extends PlacePoint {
+  readonly label: string;
+}
+
 /** True when two picked places are under a mile apart, i.e. there is no trip to analyze. */
 export function isSamePlace(a: PlacePoint, b: PlacePoint): boolean {
   return haversineKm([a.lon, a.lat], [b.lon, b.lat]) < MIN_TRIP_DISTANCE_KM;
