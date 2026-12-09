@@ -1,7 +1,11 @@
 import "maplibre-gl/dist/maplibre-gl.css";
 import { Box } from "@mui/material";
 import { useMemo, useRef, useState } from "react";
-import Map, { type MapRef, NavigationControl } from "react-map-gl/maplibre";
+import Map, {
+  type MapRef,
+  NavigationControl,
+  type ViewStateChangeEvent,
+} from "react-map-gl/maplibre";
 import { CheckpointPopup } from "@/components/Map/CheckpointPopup";
 import { CorridorMapLayers } from "@/components/Map/CorridorMapLayers";
 import { EndpointPins } from "@/components/Map/EndpointPins";
@@ -26,6 +30,8 @@ const INTERACTIVE_LAYERS = [CHECKPOINT_LAYER_ID, ROUTE_HIT_LAYER_ID];
 /** react-map-gl sizes its canvas container via `style`; hoisted so it is not re-created per tick. */
 const FULL_SIZE_MAP_STYLE = { width: "100%", height: "100%" } as const;
 const CONTINENTAL_US_VIEW = { longitude: -98.5795, latitude: 39.8283, zoom: 4 } as const;
+/** Zoom is tracked in quarter steps: fine enough for the truck heading, few re-renders. */
+const ZOOM_STEPS_PER_LEVEL = 4;
 
 export interface MapCanvasProps {
   readonly routes: readonly EvaluatedRoute[];
@@ -51,6 +57,9 @@ export function MapCanvas(props: MapCanvasProps) {
   const { routes, selectedRouteId, heatmap, focusRequest, onSelectRoute } = props;
   const mapRef = useRef<MapRef | null>(null);
   const [showWeather, setShowWeather] = useState(true);
+  const [mapZoom, setMapZoom] = useState<number>(CONTINENTAL_US_VIEW.zoom);
+  const handleZoom = (event: ViewStateChangeEvent) =>
+    setMapZoom(Math.round(event.viewState.zoom * ZOOM_STEPS_PER_LEVEL) / ZOOM_STEPS_PER_LEVEL);
 
   const data = useCorridorMapData({
     routes,
@@ -59,6 +68,7 @@ export function MapCanvas(props: MapCanvasProps) {
     heatmapMetric: props.heatmapMetric,
     hourIndex: props.hourIndex,
     departureUtcIso: props.departureUtcIso,
+    mapZoom,
   });
   const { corridorBounds, selectedRoute, truckSnapshot } = data;
   const interaction = useMapInteraction(selectedRoute, onSelectRoute, focusRequest);
@@ -114,6 +124,7 @@ export function MapCanvas(props: MapCanvasProps) {
         interactiveLayerIds={INTERACTIVE_LAYERS}
         cursor={interaction.isHoveringFeature ? "pointer" : "grab"}
         onLoad={handleLoad}
+        onZoom={handleZoom}
         onMouseMove={interaction.handleMouseMove}
         onMouseLeave={interaction.handleMouseLeave}
         onClick={interaction.handleClick}

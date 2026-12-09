@@ -178,6 +178,7 @@ describe("truck interpolation edge cases", () => {
       baseUtcIso: "2026-12-08T16:00:00Z",
       departureUtcIso: "2026-12-08T16:00:00Z",
       hourIndex: 0,
+      mapZoom: 12,
     });
     expect(atDeparture).not.toBeNull();
     expect(Number.isFinite(atDeparture?.lat ?? Number.NaN)).toBe(true);

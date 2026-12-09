@@ -85,24 +85,68 @@ export function bearingDeg(a: LonLat, b: LonLat): number {
   return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
 }
 
-/** Look this far behind and ahead of the truck so tiny zigzags in the road line don't spin it. */
-const HEADING_WINDOW_KM = 1.5;
+/** MapLibre (512px tiles) Mercator ground resolution at zoom 0 on the equator, meters/pixel. */
+export const METERS_PER_PIXEL_Z0 = 78_271.517;
+
+/** Shortest heading window, used at street zoom so the truck still follows each curve. */
+export const MIN_HEADING_WINDOW_KM = 1.5;
+/** Screen distance looked behind and ahead of the truck when it is zoomed out. */
+const HEADING_WINDOW_PX = 25;
+
+/**
+ * How far behind and ahead of the truck to measure its heading at this zoom: about 25 screen
+ * pixels of ground, never under 1.5 km. Zoomed out, bends too small to see on the drawn line
+ * no longer turn the truck; zoomed in, it follows the road closely.
+ */
+export function headingWindowKm(zoom: number, latDeg: number): number {
+  const cosLat = Math.max(0.01, Math.cos(toRadians(latDeg)));
+  const metersPerPixel = (METERS_PER_PIXEL_Z0 * cosLat) / 2 ** zoom;
+  const windowKm = (HEADING_WINDOW_PX * metersPerPixel) / 1000;
+  return Number.isFinite(windowKm)
+    ? Math.max(MIN_HEADING_WINDOW_KM, windowKm)
+    : MIN_HEADING_WINDOW_KM;
+}
 
 /**
  * Compass heading of the road around the point `fraction` of the way along the polyline,
- * measured from a little behind it to a little ahead, so the truck faces down the road.
- * At either end the window is cut short and keeps the end edge's direction.
+ * measured from `windowKm` behind it to `windowKm` ahead, so the truck faces down the road
+ * and small zigzags in the line don't spin it. At either end the window is cut short.
  */
-export function headingAlongPolyline(measure: PolylineMeasure, fraction: number): number | null {
+export function headingAlongPolyline(
+  measure: PolylineMeasure,
+  fraction: number,
+  windowKm: number = MIN_HEADING_WINDOW_KM,
+): number | null {
   if (measure.coords.length < 2 || measure.totalKm <= 0) {
     return null;
   }
   const clamped = Math.min(1, Math.max(0, Number.isFinite(fraction) ? fraction : 0));
-  const windowFraction = HEADING_WINDOW_KM / measure.totalKm;
+  const windowFraction = Math.max(MIN_HEADING_WINDOW_KM, windowKm) / measure.totalKm;
   const behind = pointAlongPolyline(measure, clamped - windowFraction);
   const ahead = pointAlongPolyline(measure, clamped + windowFraction);
   if (!behind || !ahead || (behind[0] === ahead[0] && behind[1] === ahead[1])) {
     return null;
   }
   return bearingDeg(behind, ahead);
+}
+
+/** Signed turn from `fromDeg` to `toDeg` the short way round, in -180..180 degrees. */
+export function shortestTurnDeg(fromDeg: number, toDeg: number): number {
+  const turn = ((((toDeg - fromDeg) % 360) + 540) % 360) - 180;
+  return turn === -180 ? 180 : turn;
+}
+
+/**
+ * Move a heading toward its target by an exponential ease over `elapsedMs`, turning the short
+ * way round. `timeConstantMs` is how long it takes to close about 63% of the gap.
+ */
+export function easeHeadingDeg(
+  currentDeg: number,
+  targetDeg: number,
+  elapsedMs: number,
+  timeConstantMs: number,
+): number {
+  const progress = timeConstantMs > 0 ? 1 - Math.exp(-Math.max(0, elapsedMs) / timeConstantMs) : 1;
+  const next = currentDeg + shortestTurnDeg(currentDeg, targetDeg) * progress;
+  return ((next % 360) + 360) % 360;
 }

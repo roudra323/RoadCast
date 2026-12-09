@@ -1,6 +1,7 @@
 import type { Checkpoint, EvaluatedRoute } from "@/features/routes/routes.schema";
 import {
   headingAlongPolyline,
+  headingWindowKm,
   type PolylineMeasure,
   pointAlongPolyline,
 } from "@/utils/routeGeometry";
@@ -29,6 +30,8 @@ export interface TruckInterpolationInput {
   readonly departureUtcIso: string;
   /** Fractional slider hours since `base_utc` (playback advances in sub-hour steps). */
   readonly hourIndex: number;
+  /** Current map zoom; sets how much road the heading is measured over (see headingWindowKm). */
+  readonly mapZoom: number;
 }
 
 interface MileLookup {
@@ -75,7 +78,7 @@ function resolveStatus(secondsFromDeparture: number, travelTimeSec: number): Tru
  * fraction along the drawn display polyline so the truck never cuts across terrain.
  */
 export function interpolateTruckPosition(input: TruckInterpolationInput): TruckSnapshot | null {
-  const { route, measure, baseUtcIso, departureUtcIso, hourIndex } = input;
+  const { route, measure, baseUtcIso, departureUtcIso, hourIndex, mapZoom } = input;
   const baseMs = Date.parse(baseUtcIso);
   const departMs = Date.parse(departureUtcIso);
   if (route.checkpoints.length === 0 || Number.isNaN(baseMs) || Number.isNaN(departMs)) {
@@ -98,7 +101,7 @@ export function interpolateTruckPosition(input: TruckInterpolationInput): TruckS
     elapsedSec,
     secondsFromDeparture,
     status: resolveStatus(secondsFromDeparture, route.travel_time_sec),
-    headingDeg: headingAlongPolyline(measure, fraction) ?? 0,
+    headingDeg: headingAlongPolyline(measure, fraction, headingWindowKm(mapZoom, position[1])) ?? 0,
     checkpoint,
   };
 }

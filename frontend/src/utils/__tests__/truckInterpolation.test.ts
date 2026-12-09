@@ -25,7 +25,12 @@ const measure = measurePolyline([
   [1, 0],
   [1, 1],
 ]);
-const timing = { baseUtcIso: "2026-12-08T16:00:00Z", departureUtcIso: "2026-12-08T16:30:00Z" };
+// Street zoom: the heading window is at its 1.5 km minimum, so each leg's direction shows.
+const timing = {
+  baseUtcIso: "2026-12-08T16:00:00Z",
+  departureUtcIso: "2026-12-08T16:30:00Z",
+  mapZoom: 12,
+};
 
 describe("interpolateTruckPosition", () => {
   it("syncs a half-hour departure against floored base_utc", () => {
@@ -83,6 +88,7 @@ describe("interpolateTruckPosition", () => {
         baseUtcIso: "bad",
         departureUtcIso: "bad",
         hourIndex: 1,
+        mapZoom: 12,
       }),
     ).toBeNull();
   });

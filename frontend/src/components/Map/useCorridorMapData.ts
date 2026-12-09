@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import type { RouteTagPlacement } from "@/components/Map/RouteTags";
+import { useEasedHeading } from "@/components/Map/useEasedHeading";
 import type { EvaluatedRoute, HeatmapPayload } from "@/features/routes/routes.schema";
 import {
   buildHeatmapGeoJson,
@@ -29,6 +30,8 @@ export interface CorridorMapDataInput {
   readonly heatmapMetric: HeatmapMetric;
   readonly hourIndex: number;
   readonly departureUtcIso: string | null;
+  /** Current map zoom, so the truck's heading ignores bends too small to see. */
+  readonly mapZoom: number;
 }
 
 /** Route tags sit slightly off-center so overlapping corridors' tags do not stack exactly. */
@@ -39,7 +42,8 @@ const TAG_FRACTIONS = [0.5, 0.42, 0.58] as const;
  * measures) are memoized per response; only paint keys and the 1-point truck change per tick.
  */
 export function useCorridorMapData(input: CorridorMapDataInput) {
-  const { routes, selectedRouteId, heatmap, heatmapMetric, hourIndex, departureUtcIso } = input;
+  const { routes, selectedRouteId, heatmap, heatmapMetric, hourIndex, departureUtcIso, mapZoom } =
+    input;
 
   const heatmapGeoJson = useMemo(
     () => (heatmap?.status === "ok" ? buildHeatmapGeoJson(heatmap) : null),
@@ -107,8 +111,14 @@ export function useCorridorMapData(input: CorridorMapDataInput) {
           baseUtcIso: heatmap.base_utc,
           departureUtcIso,
           hourIndex,
+          mapZoom,
         })
       : null;
+  const easedHeadingDeg = useEasedHeading(truckSnapshot?.headingDeg ?? null);
+  const drawnTruck =
+    truckSnapshot && easedHeadingDeg !== null
+      ? { ...truckSnapshot, headingDeg: easedHeadingDeg }
+      : truckSnapshot;
 
   const coords = selectedRoute?.geometry.coordinates ?? [];
   return {
@@ -121,7 +131,7 @@ export function useCorridorMapData(input: CorridorMapDataInput) {
     corridorBounds,
     routeTags,
     truckSnapshot,
-    truckGeoJson: buildTruckGeoJson(truckSnapshot),
+    truckGeoJson: buildTruckGeoJson(drawnTruck),
     originCoord: coords[0] ?? null,
     destCoord: coords[coords.length - 1] ?? null,
   };

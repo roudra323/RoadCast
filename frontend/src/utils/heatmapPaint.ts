@@ -1,6 +1,7 @@
 import type { CircleLayerSpecification } from "react-map-gl/maplibre";
 import { RISK_COLORS, WEATHER_SCALE_COLORS } from "@/theme/theme";
 import type { HeatmapMetric } from "@/utils/heatmapGeoJson";
+import { METERS_PER_PIXEL_Z0 } from "@/utils/routeGeometry";
 
 type CirclePaintSpec = NonNullable<CircleLayerSpecification["paint"]>;
 export type CircleColorPaint = Exclude<CirclePaintSpec["circle-color"], undefined>;
@@ -16,8 +17,6 @@ type RawWeatherMetric = Exclude<HeatmapMetric, "risk">;
 /** Peak opacity for any shaded corridor cell; low values fade toward fully transparent. */
 export const HEATMAP_MAX_OPACITY = 0.5;
 
-/** MapLibre (512px tiles) Mercator ground resolution at zoom 0 on the equator, meters/pixel. */
-const METERS_PER_PIXEL_Z0 = 78_271.517;
 const METERS_PER_DEGREE_LAT = 111_320;
 /** Each blurred cell reaches ~0.9 grid steps so neighbors overlap into a continuous wash. */
 const CELL_RADIUS_GRID_FRACTION = 0.9;
