@@ -1,0 +1,99 @@
+name: Deploy backend
+
+# Reusable CD workflow: builds the backend image, pushes it to GitHub Container Registry and
+# rolls it out to Azure Container Apps. It is called from ci.yml only after every quality
+# gate has passed on main, so it never runs on its own.
+#
+# Azure sign-in uses OIDC: GitHub issues a short-lived token for this run and Azure accepts it
+# because a federated credential trusts "repo:<owner>/RoadCast:environment:production".
+# No Azure password is stored anywhere.
+
+on:
+  workflow_call:
+    secrets:
+      AZURE_CLIENT_ID:
+        required: true
+      AZURE_TENANT_ID:
+        required: true
+      AZURE_SUBSCRIPTION_ID:
+        required: true
+
+permissions:
+  contents: read
+  packages: write
+  id-token: write
+
+jobs:
+  deploy:
+    name: Build, push and roll out
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: production
+      url: https://roadcast-api.salmonriver-0fcab6d9.centralindia.azurecontainerapps.io/api/health
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    env:
+      IMAGE: ghcr.io/${{ github.repository_owner }}/roadcast-backend
+      RESOURCE_GROUP: RoadCast
+      CONTAINER_APP: roadcast-api
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Sign in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push image
+        uses: docker/build-push-action@v6
+        with:
+          context: backend
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:${{ github.sha }}
+            ${{ env.IMAGE }}:latest
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Sign in to Azure (OIDC)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Point the Container App at the new image
+        run: |
+          az extension add --name containerapp --upgrade --only-show-errors
+          az containerapp update \
+            --name "$CONTAINER_APP" \
+            --resource-group "$RESOURCE_GROUP" \
+            --image "$IMAGE:$GITHUB_SHA" \
+            --revision-suffix "sha-${GITHUB_SHA::7}" \
+            --only-show-errors \
+            --query "properties.latestRevisionName" -o tsv
+
+      - name: Smoke test /api/health
+        run: |
+          fqdn=$(az containerapp show --name "$CONTAINER_APP" --resource-group "$RESOURCE_GROUP" \
+            --query properties.configuration.ingress.fqdn -o tsv)
+          for attempt in $(seq 1 20); do
+            if curl --fail --silent --show-error --max-time 10 "https://$fqdn/api/health"; then
+              echo
+              echo "Healthy after $attempt attempt(s): https://$fqdn"
+              exit 0
+            fi
+            echo "Attempt $attempt: not healthy yet, retrying in 15 s"
+            sleep 15
+          done
+          echo "::error::Backend did not become healthy at https://$fqdn/api/health"
+          exit 1
