@@ -52,7 +52,8 @@ export function useCorridorMapData(input: CorridorMapDataInput) {
         : 0,
     [heatmap],
   );
-  const activePropertyKey = getHeatmapPropertyKey(heatmapMetric, hourIndex);
+  // Shade the nearest forecast hour so the wash matches the checkpoint dot at the truck's ETA.
+  const activePropertyKey = getHeatmapPropertyKey(heatmapMetric, Math.round(hourIndex));
   const heatmapPaint = useMemo(
     () => ({
       "circle-color": buildHeatmapColorExpression(heatmapMetric, activePropertyKey),

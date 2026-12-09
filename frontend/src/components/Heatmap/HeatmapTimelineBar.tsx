@@ -1,7 +1,8 @@
-import PauseIcon from "@mui/icons-material/Pause";
-import PlayArrowIcon from "@mui/icons-material/PlayArrow";
+import PauseRoundedIcon from "@mui/icons-material/PauseRounded";
+import PlayArrowRoundedIcon from "@mui/icons-material/PlayArrowRounded";
 import { Button, IconButton, Paper, Slider, Stack, Typography } from "@mui/material";
 import type { PlaybackSpeed } from "@/hooks/usePlayback";
+import { touchTargetSx } from "@/theme/touchTargets";
 import { formatUtcInTimeZone } from "@/utils/formatTime";
 import { HEATMAP_LAST_HOUR_INDEX } from "@/utils/routeComparison";
 
@@ -32,33 +33,28 @@ function buildMarks(departHour: number | null, arriveHour: number | null) {
 /** Floating 0–48h corridor forecast scrubber with play/pause, speed, and trip milestones. */
 export function HeatmapTimelineBar(props: HeatmapTimelineBarProps) {
   const { hourIndex, isPlaying, playbackSpeed, baseUtcIso, originTz, disabled } = props;
-  const wholeHour = Math.floor(hourIndex);
+  // The map shades the nearest forecast hour (backend wind uses nearest-hour matching too).
+  const wholeHour = Math.round(hourIndex);
   const sliderUtcIso = new Date(Date.parse(baseUtcIso) + wholeHour * 3_600_000).toISOString();
 
   return (
-    <Paper
-      sx={{
-        position: "absolute",
-        bottom: { xs: 12, sm: 16 },
-        left: "50%",
-        transform: "translateX(-50%)",
-        width: { xs: "calc(100% - 24px)", sm: 520 },
-        px: 2,
-        pt: 1,
-        pb: 0.5,
-        zIndex: 10,
-        boxShadow: 2,
-      }}
-    >
+    <Paper sx={{ px: 2, pt: 1, pb: 0.5, boxShadow: 2 }}>
       <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
         <IconButton
           size="small"
           color="primary"
           onClick={props.onTogglePlay}
           disabled={disabled}
-          aria-label={isPlaying ? "Pause forecast playback" : "Play 48-hour forecast"}
+          aria-label={
+            isPlaying ? "Pause trip playback" : "Play the trip, then the forecast to +48h"
+          }
+          sx={touchTargetSx}
         >
-          {isPlaying ? <PauseIcon fontSize="small" /> : <PlayArrowIcon fontSize="small" />}
+          {isPlaying ? (
+            <PauseRoundedIcon fontSize="small" />
+          ) : (
+            <PlayArrowRoundedIcon fontSize="small" />
+          )}
         </IconButton>
         <Typography variant="subtitle2" sx={{ minWidth: 40 }}>
           +{wholeHour}h
@@ -72,7 +68,7 @@ export function HeatmapTimelineBar(props: HeatmapTimelineBarProps) {
           disabled={disabled}
           onClick={props.onToggleSpeed}
           aria-label={`Playback speed ${playbackSpeed}x`}
-          sx={{ minWidth: 40, py: 0, px: 1 }}
+          sx={{ minWidth: 40, py: 0, px: 1, ...touchTargetSx }}
         >
           {playbackSpeed}×
         </Button>
@@ -86,7 +82,7 @@ export function HeatmapTimelineBar(props: HeatmapTimelineBarProps) {
         disabled={disabled}
         marks={buildMarks(props.departHour, props.arriveHour)}
         onChange={(_event, value) => typeof value === "number" && props.onHourChange(value)}
-        aria-label="0 to 48 hour corridor weather forecast slider"
+        aria-label="Forecast hour, 0 to 48 hours after the first forecast hour"
         sx={{
           mx: 1,
           width: "calc(100% - 16px)",

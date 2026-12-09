@@ -1,12 +1,7 @@
-import { useEffect, useState } from "react";
-import { HEATMAP_LAST_HOUR_INDEX } from "@/utils/routeComparison";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { advancePlayback, type PlaybackWindow, playbackStartHour } from "@/utils/playbackMath";
 
 export type PlaybackSpeed = 1 | 2;
-
-/** Frame cadence for timeline playback; weather paint only changes on whole-hour boundaries. */
-const PLAYBACK_TICK_MS = 50;
-/** Forecast hours advanced per second at 1x (full 48h sweep in ~17 s). */
-const HOURS_PER_SECOND_AT_1X = 2.85;
 
 export interface PlaybackState {
   readonly hourIndex: number;
@@ -19,35 +14,62 @@ export interface PlaybackState {
   readonly stopAt: (nextHour: number) => void;
 }
 
-/** 0–48h timeline playback with fractional hours so the truck glides instead of jumping. */
-export function usePlayback(): PlaybackState {
+/**
+ * Trip playback driven by requestAnimationFrame and real elapsed time, so the truck glides at
+ * display rate at one forecast hour per second (1x) on any device. Plays from departure through
+ * arrival to the last forecast hour, so the regional weather keeps moving after the truck parks.
+ */
+export function usePlayback(playbackWindow: PlaybackWindow): PlaybackState {
   const [hourIndex, setHourIndex] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [speed, setSpeed] = useState<PlaybackSpeed>(1);
+  // Mirrors hourIndex for the frame loop; every setter below keeps the two in step.
+  const hourRef = useRef(0);
+  const { startHour, endHour } = playbackWindow;
 
   useEffect(() => {
-    if (!isPlaying) {
-      return;
-    }
-    const stepHours = (HOURS_PER_SECOND_AT_1X * speed * PLAYBACK_TICK_MS) / 1000;
-    const timerId = window.setInterval(() => {
-      setHourIndex((prev) =>
-        prev >= HEATMAP_LAST_HOUR_INDEX ? 0 : Math.min(HEATMAP_LAST_HOUR_INDEX, prev + stepHours),
-      );
-    }, PLAYBACK_TICK_MS);
-    return () => window.clearInterval(timerId);
-  }, [isPlaying, speed]);
+    if (!isPlaying) return;
+    const span = { startHour, endHour };
+    let frameId = 0;
+    let lastMs: number | null = null;
+    const tick = (nowMs: number) => {
+      const elapsedMs = lastMs === null ? 0 : nowMs - lastMs;
+      lastMs = nowMs;
+      const step = advancePlayback(hourRef.current, elapsedMs, span, speed);
+      hourRef.current = step.hour;
+      setHourIndex(step.hour);
+      if (step.reachedEnd) {
+        setIsPlaying(false);
+        return;
+      }
+      frameId = requestAnimationFrame(tick);
+    };
+    frameId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frameId);
+  }, [isPlaying, speed, startHour, endHour]);
 
-  return {
-    hourIndex,
-    isPlaying,
-    speed,
-    seek: setHourIndex,
-    togglePlay: () => setIsPlaying((prev) => !prev),
-    toggleSpeed: () => setSpeed((prev) => (prev === 1 ? 2 : 1)),
-    stopAt: (nextHour: number) => {
-      setIsPlaying(false);
-      setHourIndex(nextHour);
-    },
-  };
+  const togglePlay = useCallback(() => {
+    if (!isPlaying) {
+      // Replaying from the last hour (or from before departure) restarts at departure.
+      const from = playbackStartHour(hourRef.current, { startHour, endHour });
+      hourRef.current = from;
+      setHourIndex(from);
+    }
+    setIsPlaying(!isPlaying);
+  }, [isPlaying, startHour, endHour]);
+
+  const stopAt = useCallback((nextHour: number) => {
+    setIsPlaying(false);
+    hourRef.current = nextHour;
+    setHourIndex(nextHour);
+  }, []);
+
+  const seek = useCallback((nextHour: number) => {
+    hourRef.current = nextHour;
+    setHourIndex(nextHour);
+  }, []);
+
+  const toggleSpeed = useCallback(() => setSpeed((prev) => (prev === 1 ? 2 : 1)), []);
+
+  return { hourIndex, isPlaying, speed, seek, togglePlay, toggleSpeed, stopAt };
 }
