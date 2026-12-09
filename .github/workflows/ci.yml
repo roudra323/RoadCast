@@ -135,9 +135,35 @@ jobs:
         with:
           context: backend
           push: false
+          load: true
           tags: roadcast-backend:ci
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Start the image offline and check /api/health
+        # --network none proves the container starts without downloading anything at runtime.
+        # The values below are throwaway CI placeholders, not real credentials.
+        run: |
+          docker run --detach --name roadcast-ci --network none \
+            --env DJANGO_SECRET_KEY=ci-placeholder-not-a-real-secret \
+            --env DJANGO_ALLOWED_HOSTS=127.0.0.1,localhost \
+            --env TOMTOM_API_KEY=ci-placeholder \
+            roadcast-backend:ci
+          for attempt in $(seq 1 30); do
+            if docker exec roadcast-ci python -c \
+              "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3).read().decode())"; then
+              echo "Container healthy after $attempt attempt(s)"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::Container did not serve /api/health within 60 s"
+          docker logs roadcast-ci
+          exit 1
+
+      - name: Stop test container
+        if: always()
+        run: docker rm --force roadcast-ci || true
 
   deploy-backend:
     # CD: hands over to the reusable deploy workflow only on main, after every backend gate
