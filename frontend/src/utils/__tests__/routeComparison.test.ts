@@ -1,3 +1,4 @@
+import { formatSignedDurationSeconds } from "@/utils/formatTime";
 import { describe, expect, it } from "vitest";
 import {
   clampHourIndex,
@@ -17,9 +18,19 @@ describe("routeComparison", () => {
     ]);
     expect(deltas.get("route-a")).toEqual({ isFastest: true, deltaTravelSec: 0, deltaMiles: 0 });
     expect(deltas.get("route-b")?.isFastest).toBe(false);
-    expect(deltas.get("route-b")?.deltaTravelSec).toBe(8897);
-    expect(deltas.get("route-b")?.deltaMiles).toBeCloseTo(208.3, 5);
+    // 18h 07m vs 15h 39m as displayed -> exactly 2h 28m; 1,239 mi vs 1,031 mi -> 208 mi.
+    expect(deltas.get("route-b")?.deltaTravelSec).toBe(8880);
+    expect(deltas.get("route-b")?.deltaMiles).toBe(208);
     expect(compareToFastestRoute([]).size).toBe(0);
+  });
+
+  it("derives deltas from the displayed minutes so the cards add up", () => {
+    const deltas = compareToFastestRoute([
+      makeRoute({ id: "route-a", travel_time_sec: 7 * 3600 + 40 * 60 + 50 }),
+      makeRoute({ id: "route-c", travel_time_sec: 9 * 3600 + 20 * 60 + 10 }),
+    ]);
+    // Raw difference is 1h 39m 20s, but the cards read 7h 40m and 9h 20m.
+    expect(formatSignedDurationSeconds(deltas.get("route-c")?.deltaTravelSec ?? 0)).toBe("+1h 40m");
   });
 
   it("finds the first checkpoint at an exact backend risk tier", () => {

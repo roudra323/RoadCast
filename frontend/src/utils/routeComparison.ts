@@ -9,6 +9,11 @@ export interface FastestRouteDelta {
 
 export const HEATMAP_LAST_HOUR_INDEX = 48;
 
+/** Whole minutes exactly as `formatDurationSeconds` shows them. */
+function displayedMinutes(totalSeconds: number): number {
+  return Math.floor(Math.max(0, Math.round(totalSeconds)) / 60);
+}
+
 /** Compare every route against the shortest `travel_time_sec`, keyed by route id. */
 export function compareToFastestRoute(
   routes: readonly EvaluatedRoute[],
@@ -24,8 +29,10 @@ export function compareToFastestRoute(
   for (const route of routes) {
     deltas.set(route.id, {
       isFastest: route.id === fastest.id,
-      deltaTravelSec: route.travel_time_sec - fastest.travel_time_sec,
-      deltaMiles: route.distance_miles - fastest.distance_miles,
+      // Differences of the values as displayed, so "9h 20m vs 7h 40m" always reads "+1h 40m".
+      deltaTravelSec:
+        (displayedMinutes(route.travel_time_sec) - displayedMinutes(fastest.travel_time_sec)) * 60,
+      deltaMiles: Math.round(route.distance_miles) - Math.round(fastest.distance_miles),
     });
   }
   return deltas;
