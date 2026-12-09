@@ -5,7 +5,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
     DJANGO_ENV=production \
-    DJANGO_DEBUG=false
+    DJANGO_DEBUG=false \
+    PATH="/app/.venv/bin:$PATH"
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends tzdata \
@@ -28,4 +29,6 @@ USER appuser
 
 EXPOSE 8000
 
-CMD ["uv", "run", "gunicorn", "config.wsgi:application", "--bind", "0.0.0.0:8000", "--workers", "1", "--worker-class", "gthread", "--threads", "4", "--timeout", "60"]
+# Start gunicorn straight from the environment built above. `uv run` would re-sync the project
+# (including dev tools) at container start, which needs network access and slows startup.
+CMD ["gunicorn","config.wsgi:application", "--bind", "0.0.0.0:8000", "--workers", "1", "--worker-class", "gthread", "--threads", "4", "--timeout", "60"]
