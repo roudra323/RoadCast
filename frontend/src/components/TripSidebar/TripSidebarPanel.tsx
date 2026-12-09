@@ -3,6 +3,7 @@ import { Box, Collapse, IconButton, Stack, Typography } from "@mui/material";
 import { memo } from "react";
 import { AdvisoryBanner } from "@/components/TripSidebar/AdvisoryBanner";
 import { RouteSummaryList } from "@/components/TripSidebar/RouteSummaryList";
+import { TripBriefingCard } from "@/components/TripSidebar/TripBriefingCard";
 import { TripForm } from "@/components/TripSidebar/TripForm";
 import { TripSummaryBar } from "@/components/TripSidebar/TripSummaryBar";
 import type {
@@ -113,6 +114,10 @@ export const TripSidebarPanel = memo(function TripSidebarPanel(props: TripSideba
           routeNotice={response?.meta.route_notice ?? null}
           error={props.error}
           onRetry={props.onRetry}
+        />
+
+        <TripBriefingCard
+          analysisId={props.isShowingPreviousResults ? null : (response?.meta.analysis_id ?? null)}
         />
 
         <RouteSummaryList
