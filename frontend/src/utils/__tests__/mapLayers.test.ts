@@ -84,6 +84,7 @@ describe("mapLayers utilities", () => {
           risk_level: 1,
           risk_label: "Low",
           trigger_reason: null,
+          trigger_metrics: [],
         },
         {
           index: 1,
@@ -100,6 +101,7 @@ describe("mapLayers utilities", () => {
           risk_level: 4,
           risk_label: "Severe",
           trigger_reason: "Wind 46.0 mph",
+          trigger_metrics: ["wind"],
         },
       ],
     };

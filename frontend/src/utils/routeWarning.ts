@@ -1,4 +1,4 @@
-import type { Checkpoint, EvaluatedRoute, RiskLevel } from "@/features/routes/routes.schema";
+import type { EvaluatedRoute, RiskLevel } from "@/features/routes/routes.schema";
 import { formatMileMarker, formatMiles } from "@/utils/formatDistance";
 import { formatDurationSeconds } from "@/utils/formatTime";
 import { findFirstCheckpointAtLevel } from "@/utils/routeComparison";
@@ -12,8 +12,6 @@ export interface RouteWarning {
   readonly label: string;
   readonly color: string;
   readonly sentence: string;
-  /** First checkpoint at the worst tier; the map pins its callout here. */
-  readonly checkpoint: Checkpoint | null;
 }
 
 /**
@@ -33,11 +31,11 @@ export function buildRouteWarning(route: EvaluatedRoute): RouteWarning | null {
     `${worst.label} conditions${where}${cause}. ` +
     `${formatMiles(worst.miles)} of the route at this level.`;
 
-  return { level: worst.level, label: worst.label, color: worst.color, sentence, checkpoint };
+  return { level: worst.level, label: worst.label, color: worst.color, sentence };
 }
 
 /** "at departure" or "about 3h 10m after departure". */
-export function describeWhen(elapsedSec: number): string {
+function describeWhen(elapsedSec: number): string {
   return elapsedSec < AT_DEPARTURE_SEC
     ? "at departure"
     : `about ${formatDurationSeconds(elapsedSec)} after departure`;

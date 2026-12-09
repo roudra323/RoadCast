@@ -17,6 +17,7 @@ export function makeCheckpoint(overrides: Partial<Checkpoint> = {}): Checkpoint 
     risk_level: 1,
     risk_label: "Low",
     trigger_reason: null,
+    trigger_metrics: [],
     ...overrides,
   };
 }

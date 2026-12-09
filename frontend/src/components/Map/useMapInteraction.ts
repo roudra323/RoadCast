@@ -33,11 +33,12 @@ export function useMapInteraction(
 
   const activePinned = pinnedCp && pinnedCp.routeId === selectedRoute?.id ? pinnedCp : null;
   const activeHovered = hoveredCp && hoveredCp.routeId === selectedRoute?.id ? hoveredCp : null;
-  const popupTarget = activePinned ?? activeHovered;
-  const popupCheckpoint: Checkpoint | null =
-    popupTarget && selectedRoute
-      ? (selectedRoute.checkpoints.find((cp) => cp.index === popupTarget.index) ?? null)
+  const findCheckpoint = (target: CheckpointSelection | null): Checkpoint | null =>
+    target && selectedRoute
+      ? (selectedRoute.checkpoints.find((cp) => cp.index === target.index) ?? null)
       : null;
+  const pinnedCheckpoint = findCheckpoint(activePinned);
+  const hoveredCheckpoint = findCheckpoint(activeHovered);
 
   const handleMouseMove = (event: MapLayerMouseEvent) => {
     const feature = event.features?.[0];
@@ -88,8 +89,10 @@ export function useMapInteraction(
 
   return {
     isHoveringFeature,
-    isPinned: Boolean(activePinned),
-    popupCheckpoint,
+    /** Clicked (or hazard-focused) checkpoint; stays until closed or the map is clicked. */
+    pinnedCheckpoint,
+    /** Checkpoint under the pointer, if any. */
+    hoveredCheckpoint,
     clearPinned: () => setPinnedCp(null),
     handleMouseMove,
     handleMouseLeave,

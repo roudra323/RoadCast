@@ -47,6 +47,42 @@ export function getRiskLabelColor(riskLevel: RiskLevel | null): string {
   }
 }
 
+/** Display name of a backend risk tier, for text that sits next to a colour. */
+export function getRiskLevelName(riskLevel: RiskLevel | null): string {
+  switch (riskLevel) {
+    case 1:
+      return "Low";
+    case 2:
+      return "Moderate";
+    case 3:
+      return "High";
+    case 4:
+      return "Severe";
+    case 5:
+      return "No Travel";
+    case null:
+      return "No forecast";
+  }
+}
+
+/** Bright tier fill for bars and ribbons that carry no text; grey where there is no forecast. */
+export function getRiskFillColor(riskLevel: RiskLevel | null): string {
+  switch (riskLevel) {
+    case 1:
+      return RISK_COLORS.low;
+    case 2:
+      return RISK_COLORS.moderate;
+    case 3:
+      return RISK_COLORS.high;
+    case 4:
+      return RISK_COLORS.severe;
+    case 5:
+      return RISK_COLORS.noTravel;
+    case null:
+      return MAP_UI_COLORS.uncoveredBar;
+  }
+}
+
 /** Bounding box around every route's line, or null when there are no coordinates. */
 export function computeRoutesBounds(routes: readonly EvaluatedRoute[]): LngLatBoundsTuple | null {
   let minLon = Number.POSITIVE_INFINITY;

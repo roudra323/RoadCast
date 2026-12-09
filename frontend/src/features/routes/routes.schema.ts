@@ -44,6 +44,9 @@ export const riskLevelSchema = z.union([
   z.literal(5),
 ]);
 
+/** Weather metric the backend names as behind a checkpoint's risk tier. */
+export const weatherMetricSchema = z.enum(["wind", "rain", "snow"]);
+
 export const checkpointSchema = z.object({
   index: z.number().int().nonnegative(),
   mile_marker: z.number().nonnegative(),
@@ -59,6 +62,8 @@ export const checkpointSchema = z.object({
   risk_level: riskLevelSchema.nullable(),
   risk_label: z.string().nullable(),
   trigger_reason: z.string().nullable(),
+  // Hazards that set risk_level (several on a tie); empty when Low or unforecast.
+  trigger_metrics: z.array(weatherMetricSchema),
 });
 
 export const routeMetricsSchema = z.object({
@@ -139,6 +144,7 @@ export const analyzeRouteResponseSchema = z.object({
 
 export type IntervalMiles = z.infer<typeof intervalMilesSchema>;
 export type RiskLevel = z.infer<typeof riskLevelSchema>;
+export type WeatherMetric = z.infer<typeof weatherMetricSchema>;
 export type LocationPoint = z.infer<typeof locationPointSchema>;
 export type AnalyzeRouteRequest = z.infer<typeof analyzeRouteRequestSchema>;
 export type Checkpoint = z.infer<typeof checkpointSchema>;

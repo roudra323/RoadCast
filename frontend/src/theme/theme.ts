@@ -91,6 +91,14 @@ export const WEATHER_SCALE_COLORS = {
   snow: ["#cffafe", "#a5b4fc", "#818cf8", "#6366f1", "#3730a3"],
 } as const;
 
+/** Animated hazard icons on the route: grey cloud, blue rain, icy snow, teal wind. */
+export const WEATHER_GLYPH_COLORS = {
+  cloud: "#94a3b8",
+  rain: "#2563eb",
+  snow: "#6366f1",
+  wind: "#0d9488",
+} as const;
+
 export interface RiskPalette {
   readonly low: string;
   readonly moderate: string;

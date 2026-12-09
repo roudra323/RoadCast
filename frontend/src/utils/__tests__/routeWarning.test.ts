@@ -29,6 +29,7 @@ describe("buildRouteWarning", () => {
           elapsed_sec: 3 * 3600 + 10 * 60,
           mile_marker: 212.4,
           trigger_reason: "Wind 48.2 mph",
+          trigger_metrics: ["wind"],
         }),
       ],
     });
@@ -38,7 +39,6 @@ describe("buildRouteWarning", () => {
       "Severe conditions about 3h 10m after departure, near mile 212 (Wind 48.2 mph). " +
         "34 mi of the route at this level.",
     );
-    expect(warning?.checkpoint?.index).toBe(1);
   });
 
   it("says 'at departure' for a hazard in the first minutes", () => {

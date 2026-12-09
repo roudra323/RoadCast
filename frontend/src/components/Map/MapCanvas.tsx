@@ -1,25 +1,25 @@
 import "maplibre-gl/dist/maplibre-gl.css";
-import { Box } from "@mui/material";
-import { useMemo, useRef, useState } from "react";
+import { Box, useMediaQuery, useTheme } from "@mui/material";
+import { useRef, useState } from "react";
 import Map, {
   type MapRef,
   NavigationControl,
   type ViewStateChangeEvent,
 } from "react-map-gl/maplibre";
+import { CheckpointDetailCard } from "@/components/Map/CheckpointDetailCard";
 import { CheckpointPopup } from "@/components/Map/CheckpointPopup";
 import { CorridorMapLayers } from "@/components/Map/CorridorMapLayers";
 import { EndpointPins } from "@/components/Map/EndpointPins";
-import { HazardCallout } from "@/components/Map/HazardCallout";
 import { MapLayerControl } from "@/components/Map/MapLayerControl";
 import { RouteTags } from "@/components/Map/RouteTags";
 import { TruckCallout } from "@/components/Map/TruckCallout";
 import { useCorridorMapData } from "@/components/Map/useCorridorMapData";
+import { WeatherBadges } from "@/components/Map/WeatherBadges";
 import { type RouteFitRequest, useMapCamera } from "@/components/Map/useMapCamera";
 import { type CheckpointFocusRequest, useMapInteraction } from "@/components/Map/useMapInteraction";
 import type { EvaluatedRoute, HeatmapPayload } from "@/features/routes/routes.schema";
 import type { HeatmapMetric } from "@/utils/heatmapGeoJson";
 import { CHECKPOINT_LAYER_ID, ROUTE_HIT_LAYER_ID } from "@/utils/mapLayers";
-import { buildRouteWarning } from "@/utils/routeWarning";
 import { installTruckIcon } from "@/utils/truckIcon";
 import { resolveEndpointPins } from "@/utils/endpointPins";
 import type { PickedPlace } from "@/utils/tripConstraints";
@@ -56,6 +56,8 @@ export interface MapCanvasProps {
 export function MapCanvas(props: MapCanvasProps) {
   const { routes, selectedRouteId, heatmap, focusRequest, onSelectRoute } = props;
   const mapRef = useRef<MapRef | null>(null);
+  // Desktop docks the clicked checkpoint's details beside the layer bar; phones keep the popup.
+  const isDesktop = useMediaQuery(useTheme().breakpoints.up("md"));
   const [showWeather, setShowWeather] = useState(true);
   const [mapZoom, setMapZoom] = useState<number>(CONTINENTAL_US_VIEW.zoom);
   const handleZoom = (event: ViewStateChangeEvent) =>
@@ -72,10 +74,14 @@ export function MapCanvas(props: MapCanvasProps) {
   });
   const { corridorBounds, selectedRoute, truckSnapshot } = data;
   const interaction = useMapInteraction(selectedRoute, onSelectRoute, focusRequest);
-  const warning = useMemo(
-    () => (selectedRoute ? buildRouteWarning(selectedRoute) : null),
-    [selectedRoute],
-  );
+  const { pinnedCheckpoint, hoveredCheckpoint } = interaction;
+  const dockedCheckpoint = isDesktop ? pinnedCheckpoint : null;
+  // The popup previews a hovered dot; on phones it also holds the pinned one.
+  const popupCheckpoint = isDesktop
+    ? hoveredCheckpoint !== pinnedCheckpoint
+      ? hoveredCheckpoint
+      : null
+    : (pinnedCheckpoint ?? hoveredCheckpoint);
 
   const pins = resolveEndpointPins({
     routeOrigin: data.originCoord,
@@ -141,6 +147,10 @@ export function MapCanvas(props: MapCanvasProps) {
           truckGeoJson={data.truckGeoJson}
         />
 
+        {showWeather && selectedRoute ? (
+          <WeatherBadges checkpoints={selectedRoute.checkpoints} />
+        ) : null}
+
         <RouteTags
           tags={data.routeTags}
           selectedRouteId={selectedRoute?.id ?? null}
@@ -153,10 +163,6 @@ export function MapCanvas(props: MapCanvasProps) {
           destinationLabel={pins.destinationLabel}
         />
 
-        {warning?.checkpoint ? (
-          <HazardCallout warning={warning} checkpoint={warning.checkpoint} />
-        ) : null}
-
         {truckSnapshot && selectedRoute ? (
           <TruckCallout
             truck={truckSnapshot}
@@ -165,22 +171,43 @@ export function MapCanvas(props: MapCanvasProps) {
           />
         ) : null}
 
-        {interaction.popupCheckpoint ? (
+        {popupCheckpoint ? (
           <CheckpointPopup
-            checkpoint={interaction.popupCheckpoint}
-            isPinned={interaction.isPinned}
+            checkpoint={popupCheckpoint}
+            isPinned={popupCheckpoint === pinnedCheckpoint}
             onClose={interaction.clearPinned}
           />
         ) : null}
       </Map>
 
-      <MapLayerControl
-        metric={props.heatmapMetric}
-        showWeather={showWeather}
-        disabled={!heatmap || heatmap.status !== "ok"}
-        onMetricChange={props.onMetricChange}
-        onToggleWeather={() => setShowWeather((prev) => !prev)}
-      />
+      {/* Right rail: layer bar on top, the clicked checkpoint's details docked below it. */}
+      <Box
+        sx={{
+          position: "absolute",
+          top: 12,
+          right: 52,
+          zIndex: 10,
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "flex-end",
+          gap: 1,
+        }}
+      >
+        <MapLayerControl
+          metric={props.heatmapMetric}
+          showWeather={showWeather}
+          disabled={!heatmap || heatmap.status !== "ok"}
+          onMetricChange={props.onMetricChange}
+          onToggleWeather={() => setShowWeather((prev) => !prev)}
+        />
+        {dockedCheckpoint ? (
+          <CheckpointDetailCard
+            checkpoint={dockedCheckpoint}
+            heatmap={heatmap}
+            onClose={interaction.clearPinned}
+          />
+        ) : null}
+      </Box>
     </Box>
   );
 }

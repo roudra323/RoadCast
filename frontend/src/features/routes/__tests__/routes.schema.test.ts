@@ -103,6 +103,7 @@ describe("routes Zod schemas", () => {
               risk_level: 1,
               risk_label: "Low",
               trigger_reason: "Clear / low-risk conditions",
+              trigger_metrics: [],
             },
             {
               index: 1,
@@ -119,6 +120,7 @@ describe("routes Zod schemas", () => {
               risk_level: null,
               risk_label: null,
               trigger_reason: null,
+              trigger_metrics: [],
             },
           ],
         },

@@ -58,6 +58,13 @@ function LegendRow({ metric }: { readonly metric: HeatmapMetric }) {
   );
 }
 
+/** Frosted glass so the map stays faintly visible behind the bar. */
+const GLASS_SX = {
+  bgcolor: "rgba(255, 255, 255, 0.86)",
+  backdropFilter: "blur(10px) saturate(1.4)",
+  border: "1px solid rgba(226, 232, 240, 0.9)",
+} as const;
+
 /** Upper-right weather layer and overlay visibility controls with an adaptive legend. */
 export function MapLayerControl(props: MapLayerControlProps) {
   const { metric, showWeather, disabled } = props;
@@ -69,15 +76,7 @@ export function MapLayerControl(props: MapLayerControlProps) {
   return (
     <Paper
       aria-label="Map weather layer controls"
-      sx={{
-        position: "absolute",
-        top: 12,
-        right: 52,
-        zIndex: 10,
-        px: 1.25,
-        py: 0.75,
-        maxWidth: { xs: 260, sm: 420 },
-      }}
+      sx={{ ...GLASS_SX, px: 1, py: 0.75, maxWidth: { xs: 260, sm: 420 } }}
     >
       {isCompact ? (
         <Button

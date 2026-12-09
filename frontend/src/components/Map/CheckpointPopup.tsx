@@ -6,6 +6,7 @@ import { formatDurationSeconds, formatUtcInTimeZone } from "@/utils/formatTime";
 import { getCheckpointEdgeOffsetPx } from "@/utils/checkpointPaint";
 import { getRiskLabelColor } from "@/utils/mapLayers";
 import { readableTextOn } from "@/utils/colorContrast";
+import { buildReadingRows } from "@/utils/checkpointReadings";
 
 export interface CheckpointPopupProps {
   readonly checkpoint: Checkpoint;
@@ -34,21 +35,6 @@ const StyledPopup = styled(Popup)(({ theme }) => ({
     color: theme.palette.text.secondary,
   },
 }));
-
-interface ReadingRow {
-  readonly label: string;
-  readonly value: string;
-}
-
-/** Label/value rows for a checkpoint's wind, gusts, rain and snow readings. */
-function buildReadingRows(weather: NonNullable<Checkpoint["weather"]>): readonly ReadingRow[] {
-  return [
-    { label: "Sustained wind", value: `${weather.wind_mph.toFixed(1)} mph` },
-    { label: "Gusts", value: `${weather.wind_gusts_mph.toFixed(1)} mph` },
-    { label: "Rain + showers", value: `${weather.rain_in_hr.toFixed(2)} in/h` },
-    { label: "Snow", value: `${weather.snow_in_hr.toFixed(2)} in/h` },
-  ];
-}
 
 /** Checkpoint detail anchored so its tip touches the dot: ETA, weather readings, backend trigger. */
 export function CheckpointPopup({ checkpoint, isPinned, onClose }: CheckpointPopupProps) {
