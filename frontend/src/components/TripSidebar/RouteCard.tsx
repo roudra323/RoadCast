@@ -1,4 +1,12 @@
-import { Box, CardActionArea, Chip, Stack, Typography } from "@mui/material";
+import {
+  Box,
+  CardActionArea,
+  cardActionAreaClasses,
+  Chip,
+  Paper,
+  Stack,
+  Typography,
+} from "@mui/material";
 import { alpha } from "@mui/material/styles";
 import { HazardChips } from "@/components/TripSidebar/HazardChips";
 import { RouteRiskBar } from "@/components/TripSidebar/RouteRiskBar";
@@ -15,6 +23,7 @@ import {
   getRouteShortName,
   getRouteViaDescription,
 } from "@/utils/routeComparison";
+import { CARD_SHADOWS } from "@/theme/theme";
 import { buildRouteWarning } from "@/utils/routeWarning";
 
 export interface RouteCardProps {
@@ -52,15 +61,30 @@ export function RouteCard(props: RouteCardProps) {
   const warning = isSelected ? buildRouteWarning(route) : null;
 
   return (
-    <Box
+    <Paper
+      component="article"
+      aria-label={`${via || shortName} route`}
       sx={(theme) => ({
         overflow: "hidden",
         borderRadius: "12px",
-        border: 1,
-        // A full border and a light tint mark the selection; no one-sided accent bar.
-        borderColor: isSelected ? "primary.main" : "transparent",
-        bgcolor: isSelected ? alpha(theme.palette.primary.main, 0.04) : "transparent",
-        transition: "border-color 150ms ease-out, background-color 150ms ease-out",
+        // Selection: brand border plus a 1px ring (no layout shift), a light tint and more lift.
+        // Unselected cards keep the theme's Paper border, shared with the rest of the panel.
+        ...(isSelected && { borderColor: "primary.main" }),
+        bgcolor: isSelected ? alpha(theme.palette.primary.main, 0.04) : "background.paper",
+        boxShadow: isSelected
+          ? `0 0 0 1px ${theme.palette.primary.main}, ${CARD_SHADOWS.raised}`
+          : CARD_SHADOWS.rest,
+        transition:
+          "border-color 150ms ease-out, background-color 150ms ease-out, box-shadow 150ms ease-out",
+        // Hover lift only where a pointer can hover, so taps don't leave a card stuck raised.
+        "@media (hover: hover)": isSelected
+          ? {}
+          : {
+              "&:hover": {
+                borderColor: alpha(theme.palette.primary.main, 0.35),
+                boxShadow: CARD_SHADOWS.raised,
+              },
+            },
       })}
     >
       <CardActionArea
@@ -72,6 +96,8 @@ export function RouteCard(props: RouteCardProps) {
           pb: 0.75,
           // Inset ring: the row clips overflow, and the default wash is too faint to see.
           "&.Mui-focusVisible": { outline: 2, outlineColor: "primary.main", outlineOffset: -3 },
+          // The whole card lifts on hover; a grey wash over only its top half looked broken.
+          [`&:hover .${cardActionAreaClasses.focusHighlight}`]: { opacity: 0 },
         }}
       >
         <Stack spacing={0.25}>
@@ -125,6 +151,6 @@ export function RouteCard(props: RouteCardProps) {
           </Typography>
         ) : null}
       </Stack>
-    </Box>
+    </Paper>
   );
 }

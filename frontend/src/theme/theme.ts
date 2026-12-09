@@ -38,6 +38,15 @@ export const BRAND_BLUE = {
   light: "#dbeafe",
 } as const;
 
+/**
+ * Slate-tinted shadows for cards sitting on the white trip panel: a soft resting lift, and a
+ * deeper one for hover and the selected route.
+ */
+export const CARD_SHADOWS = {
+  rest: "0 1px 2px rgba(15, 23, 42, 0.06), 0 1px 3px rgba(15, 23, 42, 0.04)",
+  raised: "0 6px 16px rgba(15, 23, 42, 0.08), 0 2px 4px rgba(15, 23, 42, 0.05)",
+} as const;
+
 /** Non-risk map chrome colors; destination uses slate so it never reads as a Severe hazard. */
 export const MAP_UI_COLORS = {
   selectedRoute: BRAND_BLUE.main,

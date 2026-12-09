@@ -1,4 +1,4 @@
-import { Box, CircularProgress, Divider, Skeleton, Stack, Typography } from "@mui/material";
+import { Box, CircularProgress, Skeleton, Stack, Typography } from "@mui/material";
 import { RouteCard } from "@/components/TripSidebar/RouteCard";
 import type { EvaluatedRoute, RiskLevel } from "@/features/routes/routes.schema";
 import { getUtcInstantTzAbbreviation } from "@/utils/formatTime";
@@ -77,8 +77,7 @@ export function RouteSummaryList(props: RouteSummaryListProps) {
       </Stack>
 
       <Stack
-        spacing={0.5}
-        divider={<Divider flexItem sx={{ mx: 1.5 }} />}
+        spacing={1.25}
         aria-busy={isUpdating}
         sx={{
           opacity: isUpdating ? 0.5 : 1,
