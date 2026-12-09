@@ -11,6 +11,18 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/roudra323/RoadCast/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/roudra323/RoadCast/actions/workflows/ci.yml/badge.svg"></a>
+  <img alt="Python 3.12" src="https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white">
+  <img alt="Django 5" src="https://img.shields.io/badge/Django-5-092E20?logo=django&logoColor=white">
+  <img alt="React 18" src="https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black">
+  <img alt="TypeScript strict" src="https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white">
+  <img alt="MapLibre GL" src="https://img.shields.io/badge/MapLibre-GL-396CB2?logo=maplibre&logoColor=white">
+  <img alt="Tests: 175 backend, 116 frontend" src="https://img.shields.io/badge/tests-175%20backend%20·%20116%20frontend-2EA44F">
+  <img alt="mypy strict" src="https://img.shields.io/badge/mypy-strict-2A6DB2">
+  <img alt="MIT License" src="https://img.shields.io/badge/license-MIT-blue">
+</p>
+
+<p align="center">
   <img src="docs/screenshots/ranked-routes.png" alt="Three ranked routes from Denver to Salt Lake City on the map, with the recommended route highlighted" width="100%">
 </p>
 
@@ -19,19 +31,28 @@
 ## Contents
 
 - [What RoadCast does](#what-roadcast-does)
+- [Engineering highlights](#engineering-highlights)
 - [Screenshots](#screenshots)
 - [Features](#features)
-- [How risk is scored](#how-risk-is-scored)
-- [How routes are ranked](#how-routes-are-ranked)
+- [How it works](#how-it-works)
+  - [1. Truck routing with TomTom](#1-truck-routing-with-tomtom)
+  - [2. Checkpoints and arrival times](#2-checkpoints-and-arrival-times)
+  - [3. Time zones and daylight saving](#3-time-zones-and-daylight-saving)
+  - [4. Weather at the arrival hour](#4-weather-at-the-arrival-hour)
+  - [5. Risk scoring](#5-risk-scoring)
+  - [6. Route ranking](#6-route-ranking)
+  - [7. The 0–48 hour weather layer](#7-the-048-hour-weather-layer)
+  - [8. Caching, quotas and failure handling](#8-caching-quotas-and-failure-handling)
+- [Frontend engineering](#frontend-engineering)
 - [Architecture](#architecture)
 - [Tech stack](#tech-stack)
-- [What RoadCast does not do](#what-roadcast-does-not-do)
+- [Testing and quality](#testing-and-quality)
 - [Run it locally](#run-it-locally)
-- [Quality checks](#quality-checks)
 - [REST API](#rest-api)
+- [What RoadCast does not do](#what-roadcast-does-not-do)
 - [Deployment and CI/CD](#deployment-and-cicd)
 - [Demo walkthrough](#demo-walkthrough)
-- [Further reading](#further-reading)
+- [License](#license)
 
 ---
 
@@ -40,20 +61,34 @@
 A dispatcher enters an **origin**, a **destination**, a **departure time** (on the origin's local
 clock), the **cargo weight** and a **checkpoint interval** (every 10, 25 or 50 miles). RoadCast then:
 
-1. **Finds up to three truck-legal routes** with TomTom's truck routing.
-2. **Places checkpoints along each route** at the chosen interval and works out when the truck
-   reaches each one.
+1. **Finds up to three truck-legal routes** from the TomTom Routing API in truck mode.
+2. **Places checkpoints along each route** and works out when the truck reaches each one.
 3. **Fetches the hourly forecast** (Open-Meteo) for each checkpoint **at the hour the truck arrives
    there**, not at departure time.
-4. **Scores every checkpoint** Low, Moderate, High, Severe or No Travel, from wind, rain and snow.
-   Strong wind is treated as more dangerous for heavier loads.
+4. **Scores every checkpoint** Low, Moderate, High, Severe or No Travel from wind, rain and snow.
+   Strong wind counts as more dangerous for heavier loads.
 5. **Ranks the routes safest first** and explains, in one sentence, why route #1 won.
 6. **Shows it all on an interactive map:** the routes, coloured checkpoints, a 0–48 hour weather
-   layer you can play like a video, and a truck that moves along the selected route in time with it.
+   layer you can play like a video, and a truck that drives the selected route in time with it.
 
-All risk thresholds and ranking rules live in one place in the backend
-([`risk_engine.py`](backend/routing/services/risk_engine.py)); the frontend only displays the
-backend's results.
+---
+
+## Engineering highlights
+
+| | What was built | Why it matters |
+| :---: | :--- | :--- |
+| 🚚 | **Real truck routes**: TomTom `travelMode=truck`, commercial vehicle, gross weight (truck + cargo) | Routes respect truck-only roads and weight limits, not car routes. |
+| 🔀 | **Guaranteed route variety**: duplicate filtering plus a side via-point detour search | Three genuinely different corridors to compare, or an honest note when fewer exist. |
+| ⏱️ | **Arrival times from TomTom's own per-step drive times** | Each checkpoint's ETA reflects real road speeds, not a flat average. |
+| 🌐 | **Time-zone and DST-correct clocks**: UTC maths, origin-local input, DST gaps rejected | A trip from Los Angeles to Denver shows PST at departure and MST on arrival, whatever the viewer's browser is set to. |
+| 🌦️ | **Weather matched to the arrival hour**: nearest hour for wind, hour-ending bucket for rain and snow | Precipitation totals line up with Open-Meteo's "previous hour" convention. |
+| ⚖️ | **Load-aware risk engine** with a single source of truth in Python | The frontend never re-implements thresholds, so the map and ranking can't disagree. |
+| 🏆 | **Safety-first, explainable ranking** with a plain-English "Why #1" sentence | Dispatchers see *why* a slower route was recommended. |
+| 🗺️ | **Smooth WebGL playback**: 49 hours of weather built once, only paint expressions change per frame | Scrubbing and playing stays smooth on the map. |
+| 🧊 | **0.1° weather cells shared by checkpoints and the map layer**, fresh 30 min, stale fallback 6 h | Re-running a trip or changing the interval often costs zero new weather calls. |
+| 🛡️ | **Quota guard and graceful degradation**: rolling 60 s budget, checkpoints fetched first, units verified | Free-tier limits and upstream failures never produce silent wrong answers. |
+| 🧪 | **Demo storm mode isolated from the cache** | Warnings can be shown on calm days without fake weather leaking into real results. |
+| ✅ | **Strict quality gates**: Ruff, mypy strict, Oxlint, Prettier, `tsc`, 291 tests, zero warnings | Every change is checked the same way. |
 
 ---
 
@@ -75,54 +110,101 @@ backend's results.
 ## Features
 
 ### Trip planning
-- **Place search** with autocomplete (TomTom Search). Each place carries its IANA time zone.
-- **Departure on the origin's clock.** The time is entered in the origin's local time (for example
-  MST in Denver), never the viewer's browser time zone, from now up to 7 days ahead (the forecast
-  limit).
+- **Place search** with autocomplete (TomTom Search). Each place carries its time zone.
+- **Departure on the origin's clock**, from now up to 7 days ahead (the forecast limit).
 - **Cargo weight** (0–150,000 lb) and **checkpoint interval** (10, 25 or 50 mi).
-- **Optional FMCSA hours-of-service breaks:** adds a 30-minute break after 8 hours of driving and a
+- **Optional FMCSA hours-of-service breaks:** a 30-minute break after 8 hours of driving and a
   10-hour reset after 11 hours, so arrival times on long trips match a real shift.
-- **Demo storm mode:** adds a made-up moving storm so warnings can be shown on a calm day. It never
-  writes fake weather into the cache.
+- **Demo storm mode:** adds a made-up moving storm so warnings can be shown on a calm day.
 
-### Route results (sidebar)
-- **Route cards ranked #1–#3**, with the recommended route marked. Each card shows the drive time,
-  distance, local arrival time, the difference from the fastest route, a bar of miles at each risk
-  level, and the average risk.
-- **"Why #1"**: one sentence explaining the deciding factor, for example *"Tied on Severe and High
-  miles; lower average risk (1.04 on Route B vs. 1.05 on Route C)."*
+### Route results
+- **Route cards ranked #1–#3** with drive time, distance, local arrival time, the difference from
+  the fastest route, a bar of miles at each risk level, and the average risk.
+- **"Why #1"**, for example *"Tied on Severe and High miles; lower average risk (1.04 on Route B
+  vs. 1.05 on Route C)."*
 - **Hazard chips** such as *Severe · 25 mi* jump the map and timeline to that stretch.
 - **Weather warning** on the selected route, plus a **delay advisory** when even the best route
   passes through No Travel conditions.
-- **Trip summary card** that collapses the form after analysis. Click it to edit the trip.
+- **Skeleton cards** shaped like the real cards while results load, so nothing jumps.
+- **Trip summary card** that collapses the form after analysis; click it to edit the trip.
 
 ### Map
-- **All routes at once:** the selected route is coloured by risk and the others are grey. Click a
+- **All routes at once:** the selected route is coloured by risk, the others are grey. Click a
   route or its tag to select it.
-- **Checkpoints** coloured by risk; dangerous ones are drawn larger. Hover one for a quick preview.
-- **Checkpoint card:** click a checkpoint to dock a card on the right with its ETA, sustained wind,
-  gusts, rain and snow, **why** it got its risk level, and its risk **hour by hour** around the
-  truck's arrival.
-- **Animated weather icons** (wind, rain, snow) mark where each stretch of flagged weather starts.
-  They stay still for users who turn on reduced motion.
-- **Weather layers:** Risk, Wind (mph), Rain (in/h) and Snow (in/h), each with its own legend, and an
-  eye button to hide them.
-- **0–48 hour timeline:** scrub or play the forecast at 1× or 2×. The truck drives the selected route
-  in step with the timeline, parks at the destination, and the weather keeps moving to +48 h.
-
-### Reliability
-- **Validated inputs and responses.** Every external payload (user input, TomTom, Open-Meteo) is
-  checked for schema and units at the boundary; unexpected units fail closed.
-- **Caching:** weather is shared between checkpoints and the heatmap grid on 0.1° cells. Forecasts
-  are fresh for 30 minutes and kept as a fallback for up to 6 hours; routes are cached for 30
-  minutes and place searches for 1 hour.
-- **Graceful degradation:** on timeouts or rate limits (HTTP 429) the backend serves an older cached
-  forecast and marks it "Cached"; where no forecast exists, it says so instead of guessing.
-- **Rate limits:** 10 analyses and 60 place searches per minute per client.
+- **Checkpoints** coloured by risk; dangerous ones are drawn larger. Hover for a quick preview.
+- **Checkpoint card:** click a checkpoint to dock a card with its ETA, sustained wind, gusts, rain
+  and snow, **why** it got its risk level, and its risk **hour by hour** around the truck's arrival.
+- **Animated weather icons** (wind, rain, snow) where each stretch of flagged weather starts.
+- **Weather layers:** Risk, Wind, Rain and Snow, each with its own legend.
+- **0–48 hour timeline:** scrub or play at 1× or 2×. The truck drives the route in step, parks at
+  the destination, and the weather keeps moving to +48 h.
 
 ---
 
-## How risk is scored
+## How it works
+
+### 1. Truck routing with TomTom
+
+Routes come from the **TomTom Routing API v1** (`calculateRoute`), called from the backend only so
+the API key never reaches the browser. Every request asks for a **commercial truck route**:
+
+| Request parameter | Value | Why |
+| :--- | :--- | :--- |
+| `travelMode` | `truck` | Truck-legal roads and truck speeds. |
+| `vehicleCommercial` | `true` | Commercial-vehicle restrictions. |
+| `vehicleWeight` | empty truck (35,000 lb by default) + cargo, in kg | Weight limits on roads and bridges. |
+| `maxAlternatives` | `2` | The main route plus up to two alternatives. |
+| `departAt` | departure time in UTC | Travel times match the chosen departure. |
+
+TomTom's turn-by-turn instructions supply the highway numbers used to name each route, for example
+*via I-70 & US-191*.
+
+**Getting three different routes:**
+- Alternatives sharing 90% or more of their roads with another route are dropped as duplicates.
+- If fewer than three remain, RoadCast asks again through a via-point placed to the side of the main
+  route. A detour is kept only if it takes at most 35% longer than the fastest route and shares no
+  more than 70% of its roads; it is labelled as a detour. Trips under 30 miles in a straight line
+  skip this step.
+- If three distinct routes still aren't possible, the app says how many it found and why.
+
+### 2. Checkpoints and arrival times
+
+- Checkpoints are placed every 10, 25 or 50 miles along the **full-detail** route line, plus the
+  destination.
+- Distances along the line are scaled step by step so they add up to the distance TomTom reports
+  for each step, and **arrival times use TomTom's drive time for each step**. A checkpoint on a slow
+  mountain stretch gets a later ETA than a flat-average estimate would give it.
+- Each checkpoint represents the miles halfway to its neighbours on either side, so the risk miles
+  on a route always add up to its total length.
+- Optional HOS breaks are added to the elapsed time before the forecast is looked up.
+- Only the line sent to the map is simplified (Ramer–Douglas–Peucker, 0.0005° tolerance, 5-decimal
+  coordinates); all maths runs on the full-detail line.
+
+### 3. Time zones and daylight saving
+
+- The departure is sent as a plain local time (`YYYY-MM-DDTHH:mm`), never converted in the
+  browser, and turned into UTC on the server using the origin's time zone.
+- Time zones are found offline from coordinates (`timezonefinder`) for the origin, destination and
+  every checkpoint.
+- A departure inside the **spring-forward gap** (a clock time that doesn't exist) is rejected with a
+  clear message; a **repeated fall-back hour** uses its first occurrence.
+- Departures up to 15 minutes in the past are accepted; later ones must fit inside the forecast
+  window actually returned by Open-Meteo.
+- Every time shown uses the clock of the place it refers to: departure in the origin's zone, each
+  checkpoint in its own zone, arrival in the destination's zone.
+
+### 4. Weather at the arrival hour
+
+- Open-Meteo hourly forecast: `wind_speed_10m`, `wind_gusts_10m`, `rain`, `showers`, `snowfall`, in
+  mph and inches.
+- **Wind** uses the **nearest** hour to the ETA (it's an instantaneous reading).
+- **Rain and snow** use the hour **ending** at or just after the ETA, because Open-Meteo reports
+  them as the total over the previous hour. An ETA of 14:20 reads the 15:00 value.
+- Rain counts **`rain + showers`**, so convective thunderstorm downpours are included.
+- Every response's units are checked before use; unexpected units fail closed instead of being
+  scored wrongly.
+
+### 5. Risk scoring
 
 Each checkpoint takes the **worst** of its wind, rain and snow levels. Boundary values round up to
 the more dangerous level.
@@ -139,15 +221,16 @@ the more dangerous level.
 - 35–44 mph becomes **Severe** when the cargo is over 40,000 lb.
 - 45–54 mph becomes **No Travel** when the cargo is over 30,000 lb.
 
-Wind uses the forecast for the **nearest** hour. Rain and snow use the hour **ending** at or just after
-the arrival time, because Open-Meteo reports precipitation as the total over the previous hour. Rain
-counts both steady rain and convective showers.
+Risk uses **sustained** wind. Gusts are shown in the checkpoint card for trailer-stability context
+but don't change the level. Each checkpoint also returns the reason for its level (for example
+*Wind 35.9 mph + load > 40,000 lb*) and which weather types caused it.
 
----
+All of these rules live in one module,
+[`risk_engine.py`](backend/routing/services/risk_engine.py). The frontend only displays its results.
 
-## How routes are ranked
+### 6. Route ranking
 
-Routes are sorted by these checks, in order; a later check only matters when the earlier ones tie:
+Routes are sorted by these checks in order; a later check only matters when the earlier ones tie:
 
 1. Fewest **No Travel** miles *(added so a route with No Travel stretches can never win)*
 2. Fewest **Severe** miles
@@ -155,28 +238,73 @@ Routes are sorted by these checks, in order; a later check only matters when the
 4. Lowest **average risk** (miles-weighted, 1–5, counting only miles with a forecast)
 5. Shortest **travel time**
 
+The "Why #1" sentence names the check that decided the ranking. If even the best route has No
+Travel miles, the app recommends delaying the trip.
+
+### 7. The 0–48 hour weather layer
+
+- A grid of points around all routes, on 0.1° multiples, spaced 0.2° for short trips and wider for
+  long ones to stay at **about 110 points or fewer**, keeping only points near a route.
+- For each point the backend sends 49 hourly values (+0 h to +48 h) of risk, wind, rain and snow,
+  with risk scored by the same engine and cargo weight as the checkpoints.
+- The hours are anchored to the departure hour, rounded down, so every slice lines up with an exact
+  UTC hour.
+
+### 8. Caching, quotas and failure handling
+
+| Concern | How it's handled |
+| :--- | :--- |
+| **Weather cache** | One cache entry per 0.1° cell (~6 miles), shared by checkpoints and the map layer. Fresh for 30 min, kept up to 6 h as a fallback. |
+| **Route cache** | 30 min per origin, destination, departure and exact truck weight. Changing only the checkpoint interval reuses it. |
+| **Place search cache** | 1 hour. |
+| **Weather quota** | A rolling 60-second count of Open-Meteo locations (limit 480/min). Near the limit, checkpoint weather is fetched first and the map layer is marked temporarily unavailable. |
+| **Parallel fetching** | Weather is requested in batches of 60 locations across up to 4 threads. |
+| **Upstream failures** | Timeouts or HTTP 429 serve the older cached forecast, marked "Cached". With no data at all, the checkpoint says the forecast is unavailable instead of guessing. |
+| **Rate limits** | 10 analyses and 60 place searches per minute per client. |
+| **Errors** | One JSON shape for every error, with a fixed code the frontend turns into a readable message (see [REST API](#rest-api)). |
+| **Secrets** | The TomTom key and Django secret stay on the server and never appear in errors, logs or the browser bundle. |
+
+---
+
+## Frontend engineering
+
+- **Validated at the edge:** every API response is parsed with Zod before the app uses it.
+- **Built once, painted per frame:** map data for routes, checkpoints and all 49 weather hours is
+  built once per response. Moving the timeline only swaps paint expressions and the truck position,
+  so the map never rebuilds its data while playing.
+- **Frame-accurate playback:** the timeline runs on `requestAnimationFrame` with real elapsed time,
+  so the truck moves at the same speed on fast and slow devices; its heading is eased on curves.
+- **Geography-anchored time formatting:** every time is formatted in the relevant IANA zone, with the
+  correct abbreviation for the date (PST in winter, PDT in summer).
+- **Accessible by default:** keyboard-reachable controls, screen-reader labels on map markers and
+  loading states, sized touch targets on phones, colour contrast checked in tests, and every
+  animation stilled for users who turn on reduced motion.
+- **Responsive:** a fixed sidebar on desktop, a drawer and full-screen map on phones.
+- **Readable errors:** each backend error code maps to a title and a hint shown as a toast.
+
 ---
 
 ## Architecture
 
 ```text
-┌──────────────────────────── Browser ────────────────────────────┐
-│ React + MUI sidebar        MapLibre GL map (WebGL)               │
-│ TanStack Query + Zod  ───►  routes · checkpoints · heatmap · truck│
-└───────────────┬─────────────────────────────────────────────────┘
+┌──────────────────────────── Browser ─────────────────────────────┐
+│ React + MUI sidebar          MapLibre GL map (WebGL)              │
+│ TanStack Query + Zod  ───►   routes · checkpoints · heatmap · truck│
+└───────────────┬──────────────────────────────────────────────────┘
                 │  /api/geocode   /api/routes/analyze
-┌───────────────▼──────────── Django REST API ────────────────────┐
-│ views ─► orchestrator ─► tomtom_routing   (routes, detours)      │
-│                       ├► geospatial       (checkpoints, ETAs,    │
-│                       │                    HOS breaks, simplify)  │
-│                       ├► weather          (Open-Meteo, cache,    │
-│                       │                    stale fallback)        │
-│                       ├► risk_engine      (scoring + ranking)     │
-│                       └► heatmap          (0–48 h corridor grid)  │
-│ cache: in-memory (single instance) or Redis                     │
-└───────────────┬───────────────────────────┬─────────────────────┘
-                ▼                           ▼
-        TomTom Routing + Search      Open-Meteo hourly forecast
+┌───────────────▼──────────── Django REST API ─────────────────────┐
+│ views ─► orchestrator ─► tomtom_routing  (truck routes, detours)  │
+│                       ├► geospatial      (checkpoints, ETAs, HOS, │
+│                       │                   simplification)          │
+│                       ├► timezones       (zones, DST, departure)   │
+│                       ├► weather         (Open-Meteo, cache,       │
+│                       │                   quota, stale fallback)   │
+│                       ├► risk_engine     (scoring + ranking)       │
+│                       └► heatmap         (0–48 h corridor grid)    │
+│ cache: in-memory (single instance) or Redis                       │
+└───────────────┬────────────────────────────┬─────────────────────┘
+                ▼                            ▼
+        TomTom Routing + Search       Open-Meteo hourly forecast
 ```
 
 ```text
@@ -184,8 +312,8 @@ RoadCast/
 ├── backend/                 Django + DRF API (Python 3.12, uv)
 │   ├── config/              settings, URLs, WSGI
 │   └── routing/
-│       ├── api/             request validation and views
-│       ├── services/        routing, geospatial, weather, risk engine, heatmap, storm overlay
+│       ├── api/             request validation, views, error envelope
+│       ├── services/        routing, geospatial, time zones, weather, risk engine, heatmap, storm overlay
 │       └── tests/           pytest suites (domain rules, API, edge cases)
 ├── frontend/                React + TypeScript SPA (Vite, pnpm)
 │   └── src/
@@ -196,18 +324,9 @@ RoadCast/
 │       ├── theme/           MUI theme, colours, layout tokens
 │       └── utils/           pure helpers (formatting, map layers, geometry), with tests
 ├── docs/screenshots/        images used in this README
-├── ARCHITECTURE.md          full design, algorithms and API contract
+├── ARCHITECTURE.md          full design notes and API contract
 └── AGENTS.md                engineering rules for the repository
 ```
-
-**Key design choices**
-- **Times are computed in UTC and shown in local time.** The departure is sent as a plain local
-  time and converted on the server with the origin's time zone, including daylight-saving
-  changes. Every time shown uses the time zone of the place it refers to.
-- **Full-detail geometry for maths, simplified geometry for display.** Checkpoints and mileage are
-  computed on the full route line; only the line sent to the map is simplified.
-- **Smooth map playback.** Map data is built once per response; the timeline only updates paint
-  expressions and the truck position, so the map is not rebuilt while it plays.
 
 ---
 
@@ -218,31 +337,43 @@ RoadCast/
 | **Backend** | Python 3.12, Django 5, Django REST Framework, `httpx`, `timezonefinder` + `zoneinfo`, Gunicorn |
 | **Frontend** | React 18, TypeScript (strict), Vite 6, Material UI 6 (+ MUI X date pickers), MapLibre GL JS via `react-map-gl`, TanStack Query 5, React Hook Form, Zod |
 | **Map tiles** | OpenFreeMap (OpenStreetMap data) |
-| **External APIs** | TomTom Routing v1 and Search v2 (API key, server-side only), Open-Meteo forecast (no key) |
+| **External APIs** | TomTom Routing v1 and Search v2 (server-side key), Open-Meteo forecast (no key) |
 | **Caching** | Django in-memory cache by default; Redis when `REDIS_URL` is set |
 | **Quality tools** | Backend: Ruff, mypy (strict), pytest. Frontend: Oxlint, Prettier, `tsc`, Vitest |
 | **Packaging** | `uv` (backend), `pnpm` (frontend), Dockerfile for the backend |
 
 ---
 
-## What RoadCast does not do
+## Testing and quality
 
-So it is clear what the results mean:
+**291 automated tests** (175 backend, 116 frontend), and every check must pass with zero errors and
+zero warnings:
 
-- **No live traffic, road closures or chain laws.** Travel times come from TomTom's truck routing
-  at analysis time; weather affects the ranking, not the route geometry.
-- **No terrain or visibility hazards.** Risk covers wind, rain and snow only (no fog, ice, lightning
-  or road surface data).
-- **Forecasts, not observations.** Results are only as good as the hourly forecast. Departures are
-  limited to the next 7 days, and the map's weather layer covers 48 hours.
-- **The weather layer is regional.** It is sampled on a coarser grid around the routes; the
-  checkpoint scores are the precise per-place values.
-- **No customs or border wait times**, and no accounts, saved trips or fleet tracking.
-- **Not licensed for commercial dispatch.** Open-Meteo's free tier is non-commercial; production use
-  would need a paid weather plan.
-- **Single-instance caching by default.** The in-memory cache is per process; multiple instances
-  need Redis.
-- **No CI/CD or live deployment yet** (see [Deployment and CI/CD](#deployment-and-cicd)).
+```bash
+# Backend
+cd backend
+uv run ruff check .
+uv run ruff format --check .
+uv run mypy .
+uv run pytest
+
+# Frontend
+cd frontend
+pnpm run lint            # oxlint --deny-warnings
+pnpm run format:check    # prettier
+pnpm run build           # tsc + vite build
+pnpm run test            # vitest
+```
+
+| Suite | What it proves |
+| :--- | :--- |
+| `test_risk_engine.py` | Every threshold boundary, load escalation at 29,999 vs 30,001 lb and 40,000 vs 40,001 lb, worst-hazard resolution, ranking tie-breaks, the "Why #1" text, heatmap risk. |
+| `test_geospatial.py` | Step-scaled distances and ETAs, mileage that adds up to the route length, HOS breaks, line simplification. |
+| `test_weather.py` | `rain + showers`, unit checks, nearest-hour vs hour-ending alignment, cache cells, stale fallback on 429 and timeouts, quota priority, storm-mode cache isolation. |
+| `test_timezones.py` | Cross-border trips, DST gaps and repeated hours, the past-departure grace window. |
+| `test_tomtom_routing.py` | Truck parameters, duplicate filtering, detour search, route naming. |
+| `test_api*.py`, `test_*_edge_cases.py` | Request validation, error codes, throttling, `?debug=1`. |
+| Frontend (Vitest) | Response schemas, time-zone formatting (PST vs PDT), map layer builders, playback maths, truck interpolation, colour contrast, error messages. |
 
 ---
 
@@ -290,57 +421,96 @@ See [`backend/.env.example`](backend/.env.example) and
 
 ---
 
-## Quality checks
-
-Every change must pass all of these with zero errors and zero warnings:
-
-```bash
-# Backend
-cd backend
-uv run ruff check .
-uv run ruff format --check .
-uv run mypy .
-uv run pytest
-
-# Frontend
-cd frontend
-pnpm run lint            # oxlint --deny-warnings
-pnpm run format:check    # prettier
-pnpm run build           # tsc + vite build
-pnpm run test            # vitest
-```
-
-The test suites cover the risk thresholds and load escalation, ranking, checkpoint and ETA maths,
-HOS breaks, time zones and DST, weather-hour alignment, cache isolation for Demo storm mode, the
-API contract, and the frontend's formatting, map-layer and playback helpers.
-
----
-
 ## REST API
 
 | Method | Endpoint | Purpose |
 | :--- | :--- | :--- |
 | `GET` | `/api/health` | Readiness check: `{"status": "ok"}` |
 | `GET` | `/api/geocode?q=<query>` | Place autocomplete with each place's time zone (60/min) |
-| `POST` | `/api/routes/analyze` | Ranked routes, checkpoints, the "Why #1" reason and the 0–48 h weather grid (10/min). Add `?debug=1` for cache statistics. |
+| `POST` | `/api/routes/analyze` | Ranked routes, checkpoints, the "Why #1" reason and the 0–48 h weather grid (10/min) |
 
-Each checkpoint in the response includes its mile marker, ETA (UTC) and local time zone, the
-weather reading, its risk level and label, the reason for that level (`trigger_reason`) and the
-weather types behind it (`trigger_metrics`, for example `["wind"]`). The full request and response
-schema is in [ARCHITECTURE.md](ARCHITECTURE.md).
+**Example request:**
+
+```json
+POST /api/routes/analyze
+{
+  "origin":      { "lat": 39.7392, "lon": -104.9903, "label": "Denver, CO" },
+  "destination": { "lat": 40.7608, "lon": -111.8910, "label": "Salt Lake City, UT" },
+  "departure_local": "2026-12-10T02:45",
+  "load_weight_lb": 42000,
+  "interval_miles": 25,
+  "apply_hos_breaks": false,
+  "demo_storm_mode": false
+}
+```
+
+Each checkpoint in the response includes its mile marker, ETA (UTC) and local time zone, the weather
+reading, its risk level, the reason (`trigger_reason`) and the weather types behind it
+(`trigger_metrics`, for example `["wind"]`).
+
+Add `?debug=1` to see cache behaviour: the cache backend, whether the route came from cache, how
+many weather locations were fetched from Open-Meteo, cache hits and misses, and stale cells served.
+
+**Errors** all share one shape, `{"error": {"code", "message", "details"}}`:
+
+| HTTP | `code` | When |
+| :--- | :--- | :--- |
+| 400 | `validation_error` | A field is missing or out of range. |
+| 400 | `invalid_departure` | DST gap, too far in the past, or beyond the forecast window. |
+| 400 | `same_location` | Origin and destination are under 1 mile apart. |
+| 429 | `rate_limited` | RoadCast's own limit; a `Retry-After` header is sent. |
+| 429 | `upstream_rate_limited` | TomTom or Open-Meteo limited the request and no cache was available. |
+| 502 | `no_route_found` | No truck-legal route exists between the points. |
+| 502 / 504 | `routing_unavailable`, `geocode_unavailable`, `weather_unavailable` | A provider failed (502) or timed out (504). |
+| 502 | `provider_not_configured` | The server has no TomTom key. |
+| 500 | `internal_error` | Unexpected error; logged on the server, generic message to the client. |
+
+Full request and response schemas are in [ARCHITECTURE.md](ARCHITECTURE.md).
+
+---
+
+## What RoadCast does not do
+
+- **No live traffic, road closures or chain laws.** Weather affects the ranking, not the route
+  geometry.
+- **No fog, ice, lightning or road-surface data.** Risk covers wind, rain and snow only.
+- **Forecasts, not observations.** Departures are limited to the next 7 days, and the map's weather
+  layer covers 48 hours.
+- **The weather layer is regional.** It's sampled on a coarser grid; checkpoint scores are the
+  precise per-place values, so the two can differ slightly.
+- **Checkpoint spacing matters.** At 50-mile spacing one bad checkpoint stands for more miles than at
+  10-mile spacing, so rankings can shift slightly with the interval.
+- **No customs or border wait times**, and no accounts, saved trips or fleet tracking.
+- **Not licensed for commercial dispatch.** Open-Meteo's free tier is non-commercial; production use
+  would need a paid weather plan.
+- **Single-instance caching by default.** The in-memory cache is per process; multiple instances
+  need Redis.
 
 ---
 
 ## Deployment and CI/CD
 
-Not set up yet. The plan:
+**CI is live:** [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every pull request and
+every push to `main`:
+
+| Job | What it runs |
+| :--- | :--- |
+| **Backend** | `uv sync --frozen`, Ruff lint and format check, mypy, pytest |
+| **Frontend** (×2) | `pnpm install --frozen-lockfile`, Oxlint, Prettier, `tsc` + Vite build, Vitest, run under `TZ=UTC` and `TZ=Asia/Dhaka` to prove times follow the trip, not the machine clock |
+| **Backend image** | Builds `backend/Dockerfile` (not pushed) so a broken image is caught early |
+
+On pull requests, backend jobs are skipped when only `frontend/` changed and vice versa. No API keys
+are needed; the tests mock TomTom and Open-Meteo.
+
+**Deployment (planned):**
 
 - **Backend:** container on Azure, built from [`backend/Dockerfile`](backend/Dockerfile) (Gunicorn,
   non-root user).
-- **Frontend:** static build (`pnpm run build`) on a static host such as Vercel, with
-  `VITE_API_BASE_URL` pointing at the backend and that origin added to `CORS_ALLOWED_ORIGINS`.
-- **CI/CD:** GitHub Actions running the [quality checks](#quality-checks) on every pull request, then
-  deploying both apps, once the GitHub repository is created.
+- **Frontend:** static build on Vercel, with `VITE_API_BASE_URL` pointing at the backend and that
+  origin added to `CORS_ALLOWED_ORIGINS`.
+- **CD:** a GitHub Actions workflow that, after CI passes on `main`, builds the backend image,
+  deploys it to Azure (OIDC login, no stored Azure password) and checks `/api/health`. Vercel
+  deploys the frontend from `main` and gives each pull request a preview link.
 
 ---
 
@@ -348,20 +518,19 @@ Not set up yet. The plan:
 
 1. **Plan a trip:** Denver, CO → Salt Lake City, UT, 42,000 lb, checkpoints every 25 mi. The
    departure field shows the origin's time zone (MST).
-2. **Read the ranking:** compare the three route cards and the "Why #1" sentence. The fastest route
-   (I-25 & I-80) ranks last because it has Severe miles.
-3. **Inspect a hazard:** click *Severe · 25 mi* on that route. The map flies to mile 125 and the
-   checkpoint card explains: *Wind 35.9 mph + load > 40,000 lb*. The same wind under 40,000 lb would
-   be High, not Severe.
-4. **Play the forecast:** press Play and watch the truck drive the route while the weather layer
-   moves; switch between Risk, Wind, Rain and Snow.
+2. **Read the ranking:** the fastest route (I-25 & I-80) ranks last because it has Severe miles;
+   the "Why #1" sentence explains the winner.
+3. **Inspect a hazard:** click *Severe · 25 mi*. The map flies to mile 125 and the checkpoint card
+   explains *Wind 35.9 mph + load > 40,000 lb*. Under 40,000 lb the same wind would be High.
+4. **Play the forecast:** press Play and watch the truck drive while the weather moves; switch
+   between Risk, Wind, Rain and Snow.
 5. **Try Demo storm mode** to see warnings and the delay advisory on a calm day.
-6. **Check caching:** re-run with a different checkpoint interval and `?debug=1`; the route and weather
-   come from cache.
+6. **Check caching:** re-run with a different checkpoint interval and `?debug=1`; the route and
+   weather come from cache.
 
 ---
 
-## Further reading
+## License
 
-- [ARCHITECTURE.md](ARCHITECTURE.md): full design, algorithms, thresholds and API contract.
-- [AGENTS.md](AGENTS.md): engineering rules (units in names, UTC maths, validation, quality gates).
+Released under the [MIT License](LICENSE). You're free to use, copy, modify and distribute RoadCast,
+including commercially, as long as you **keep the copyright notice and credit the original author**.
