@@ -1,6 +1,7 @@
 import { Box, Stack, Typography } from "@mui/material";
 import { InfoTip } from "@/components/common/InfoTip";
 import { RISK_COLORS } from "@/theme/theme";
+import { formatAvgRisk } from "@/utils/avgRiskFormat";
 
 /** The 1–5 tier scores the backend averages; labels and colours only, no thresholds. */
 const RISK_SCALE: readonly {
@@ -18,10 +19,12 @@ const RISK_SCALE: readonly {
 export interface AvgRiskInfoProps {
   /** Backend `avg_risk`, or null when no mile of the route has a forecast. */
   readonly avgRisk: number | null;
+  /** Shared by every card in the list, so routes ranked apart never read as equal. */
+  readonly decimals: number;
 }
 
 /** Average-risk caption with an info button whose tooltip explains the 1–5 scale. */
-export function AvgRiskInfo({ avgRisk }: AvgRiskInfoProps) {
+export function AvgRiskInfo({ avgRisk, decimals }: AvgRiskInfoProps) {
   if (avgRisk === null) {
     return (
       <Typography variant="caption" sx={{ color: "text.secondary" }}>
@@ -30,27 +33,29 @@ export function AvgRiskInfo({ avgRisk }: AvgRiskInfoProps) {
     );
   }
 
+  const shown = formatAvgRisk(avgRisk, decimals);
   return (
     <Stack direction="row" sx={{ alignItems: "center", gap: 0.25 }}>
       <Typography variant="caption" sx={{ color: "text.secondary" }}>
-        Avg risk {avgRisk.toFixed(2)} (1–5)
+        Avg risk {shown} (1–5)
       </Typography>
       <InfoTip label="What average risk means">
-        <RiskScaleCard avgRisk={avgRisk} />
+        <RiskScaleCard avgRisk={avgRisk} shown={shown} />
       </InfoTip>
     </Stack>
   );
 }
 
 /** Tooltip card explaining the 1–5 risk scale, with the tier nearest this route's average marked. */
-function RiskScaleCard({ avgRisk }: { readonly avgRisk: number }) {
+function RiskScaleCard(props: { readonly avgRisk: number; readonly shown: string }) {
+  const { avgRisk, shown } = props;
   // Marks the tier this route's average sits closest to.
   const nearestScore = Math.round(avgRisk);
 
   return (
     <Stack spacing={1}>
       <Typography variant="subtitle2" sx={{ fontWeight: 700, lineHeight: 1.3 }}>
-        Average risk: {avgRisk.toFixed(2)}
+        Average risk: {shown}
       </Typography>
       <Typography variant="caption" sx={{ color: "text.secondary", lineHeight: 1.4 }}>
         Each checkpoint gets a score from 1 to 5. The average weighs each score by the miles it

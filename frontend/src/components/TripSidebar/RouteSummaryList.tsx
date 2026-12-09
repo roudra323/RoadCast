@@ -2,6 +2,7 @@ import { Box, CircularProgress, Stack, Typography } from "@mui/material";
 import { RouteCard } from "@/components/TripSidebar/RouteCard";
 import { RouteCardSkeleton } from "@/components/TripSidebar/RouteCardSkeleton";
 import type { EvaluatedRoute, RiskLevel } from "@/features/routes/routes.schema";
+import { pickAvgRiskDecimals } from "@/utils/avgRiskFormat";
 import { getUtcInstantTzAbbreviation } from "@/utils/formatTime";
 import { compareToFastestRoute } from "@/utils/routeComparison";
 
@@ -57,6 +58,7 @@ export function RouteSummaryList(props: RouteSummaryListProps) {
 
   const deltas = compareToFastestRoute(routes);
   const timezoneSummary = buildTimezoneSummary(props);
+  const avgRiskDecimals = pickAvgRiskDecimals(routes.map((route) => route.metrics.avg_risk));
 
   return (
     <Stack spacing={1.25}>
@@ -97,6 +99,7 @@ export function RouteSummaryList(props: RouteSummaryListProps) {
             delta={deltas.get(route.id)}
             hosApplied={props.hosApplied}
             recommendationReason={props.recommendationReason}
+            avgRiskDecimals={avgRiskDecimals}
             isSelected={route.id === selectedRouteId}
             onSelect={props.onSelectRoute}
             onFocusHazard={props.onFocusHazard}
