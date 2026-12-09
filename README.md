@@ -519,8 +519,9 @@ that `ci.yml` calls on `main` when the backend changed (or when run by hand):
 2. **Sign in to Azure with OIDC.** GitHub issues a short-lived token for the run; Azure accepts it
    only for this repository's `production` environment. No Azure password is stored anywhere, and
    the deploy identity can only manage the `RoadCast` resource group.
-3. **Roll out** a new Container App revision named after the commit, so any revision can be
-   identified and rolled back.
+3. **Roll out** the new image to the Container App. The live image is always tagged with its full
+   commit SHA, so the running commit is visible in the app's settings, and rolling back means
+   pointing the app at an earlier commit's image.
 4. **Smoke test** `GET /api/health`; the job fails if the new revision doesn't become healthy.
 
 | Azure resource | Configuration |

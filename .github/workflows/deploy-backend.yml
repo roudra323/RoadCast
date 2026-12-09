@@ -78,7 +78,6 @@ jobs:
             --name "$CONTAINER_APP" \
             --resource-group "$RESOURCE_GROUP" \
             --image "$IMAGE:$GITHUB_SHA" \
-            --revision-suffix "sha-${GITHUB_SHA::7}" \
             --only-show-errors \
             --query "properties.latestRevisionName" -o tsv
 
