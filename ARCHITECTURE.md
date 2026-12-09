@@ -369,7 +369,8 @@ Proxies TomTom Search API v2 geocoding (cached server-side) and attaches offline
           },
           "risk_level": 4,
           "risk_label": "Severe",
-          "trigger_reason": "Wind 38.4 mph + load > 40,000 lb"
+          "trigger_reason": "Wind 38.4 mph + load > 40,000 lb",
+          "trigger_metrics": ["wind"]
         }
       ]
     }

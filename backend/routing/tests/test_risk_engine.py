@@ -190,6 +190,48 @@ def test_multi_hazard_resolution_combines_matching_top_triggers() -> None:
     assert "Rain 0.60 in/hr" in reason
 
 
+def test_checkpoint_names_every_hazard_tied_at_the_top_tier() -> None:
+    """Tied hazards are all named, so the map can show each weather icon behind the tier."""
+    checkpoint = evaluate_checkpoint(
+        _sample_cp(0, mile_marker=0.0, segment_miles=25.0),
+        weather=WeatherReading(wind_mph=40.0, wind_gusts_mph=52.0, rain_in_hr=0.60, snow_in_hr=0.0),
+        load_weight_lb=42_000,
+        forecast_available=True,
+    )
+    assert checkpoint.risk_level == RiskTier.SEVERE
+    assert checkpoint.trigger_metrics == ("wind", "rain")
+
+
+def test_checkpoint_names_only_the_hazard_that_set_the_tier() -> None:
+    """A lower-tier hazard is left out: moderate rain under high snow names snow only."""
+    checkpoint = evaluate_checkpoint(
+        _sample_cp(0, mile_marker=0.0, segment_miles=25.0),
+        weather=WeatherReading(wind_mph=10.0, wind_gusts_mph=15.0, rain_in_hr=0.12, snow_in_hr=1.2),
+        load_weight_lb=20_000,
+        forecast_available=True,
+    )
+    assert checkpoint.risk_level == RiskTier.HIGH
+    assert checkpoint.trigger_metrics == ("snow",)
+
+
+def test_checkpoint_names_no_hazard_when_low_or_unforecast() -> None:
+    """Calm weather and missing forecasts carry no trigger metric."""
+    calm = evaluate_checkpoint(
+        _sample_cp(0, mile_marker=0.0, segment_miles=25.0),
+        weather=WeatherReading(wind_mph=8.0, wind_gusts_mph=12.0, rain_in_hr=0.0, snow_in_hr=0.0),
+        load_weight_lb=42_000,
+        forecast_available=True,
+    )
+    missing = evaluate_checkpoint(
+        _sample_cp(1, mile_marker=25.0, segment_miles=25.0),
+        weather=None,
+        load_weight_lb=42_000,
+        forecast_available=False,
+    )
+    assert calm.trigger_metrics == ()
+    assert missing.trigger_metrics == ()
+
+
 def test_aggregate_route_metrics_excludes_missing_forecasts_and_guards_zero_coverage() -> None:
     """Missing forecast segments do not dilute avg_risk toward zero, and 0% returns None."""
     cp1 = evaluate_checkpoint(

@@ -11,6 +11,7 @@ from routing.types import (
     RouteMetrics,
     SampledCheckpoint,
     UnrankedRoute,
+    WeatherMetric,
     WeatherReading,
 )
 
@@ -63,19 +64,38 @@ def classify_snow_risk(snow_in_hr: float) -> tuple[RiskTier, str]:
     return _precip_risk(snow_in_hr, 3.0, ladder, "Snow", "Light/no snow")
 
 
+type HazardResult = tuple[WeatherMetric, RiskTier, str]
+
+
+def _classify_hazards(weather: WeatherReading, load_weight_lb: int) -> tuple[HazardResult, ...]:
+    """Classify wind, rain and snow separately, each tagged with the metric it came from."""
+    return (
+        ("wind", *classify_wind_risk(weather.wind_mph, load_weight_lb)),
+        ("rain", *classify_rain_risk(weather.rain_in_hr)),
+        ("snow", *classify_snow_risk(weather.snow_in_hr)),
+    )
+
+
+def resolve_weather_reading(
+    weather: WeatherReading, load_weight_lb: int
+) -> tuple[RiskTier, str, tuple[WeatherMetric, ...]]:
+    """Resolve multi-hazard weather into the top tier, its reason, and the metrics behind it.
+
+    Ties keep every hazard at the top tier; Low conditions name no metric.
+    """
+    results = _classify_hazards(weather, load_weight_lb)
+    top_tier = max(tier for _metric, tier, _reason in results)
+    if top_tier == RiskTier.LOW:
+        return RiskTier.LOW, "Clear / low-risk conditions", ()
+    top = [result for result in results if result[1] == top_tier]
+    reason = "; ".join(text for _metric, _tier, text in top)
+    return top_tier, reason, tuple(metric for metric, _tier, _text in top)
+
+
 def classify_weather_reading(weather: WeatherReading, load_weight_lb: int) -> tuple[RiskTier, str]:
     """Resolve multi-hazard weather into the highest RiskTier and combined trigger reason."""
-    wind_res = classify_wind_risk(weather.wind_mph, load_weight_lb)
-    rain_res = classify_rain_risk(weather.rain_in_hr)
-    snow_res = classify_snow_risk(weather.snow_in_hr)
-
-    results = (wind_res, rain_res, snow_res)
-    top_tier = max(tier for tier, _reason in results)
-    if top_tier == RiskTier.LOW:
-        return RiskTier.LOW, "Clear / low-risk conditions"
-
-    reasons = [reason for tier, reason in results if tier == top_tier]
-    return top_tier, "; ".join(reasons)
+    tier, reason, _metrics = resolve_weather_reading(weather, load_weight_lb)
+    return tier, reason
 
 
 def evaluate_checkpoint(
@@ -87,12 +107,13 @@ def evaluate_checkpoint(
     stale: bool = False,
 ) -> CheckpointEvaluation:
     """Evaluate a sampled route checkpoint against weather and cargo load rules."""
-    has_wx = forecast_available and weather is not None
-    tier, reason = (
-        classify_weather_reading(weather, load_weight_lb)
-        if (has_wx and weather is not None)
-        else (None, None)
+    resolved = (
+        resolve_weather_reading(weather, load_weight_lb)
+        if forecast_available and weather is not None
+        else None
     )
+    has_wx = resolved is not None
+    tier, reason, metrics = resolved if resolved is not None else (None, None, ())
     return CheckpointEvaluation(
         index=sampled.index,
         mile_marker=sampled.mile_marker,
@@ -108,6 +129,7 @@ def evaluate_checkpoint(
         risk_level=tier,
         risk_label=tier.label if tier is not None else None,
         trigger_reason=reason,
+        trigger_metrics=metrics,
     )
 
 

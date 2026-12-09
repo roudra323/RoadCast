@@ -261,6 +261,7 @@ def _serialize_checkpoint(cp: CheckpointEvaluation) -> dict[str, object]:
         "risk_level": int(cp.risk_level) if cp.risk_level is not None else None,
         "risk_label": cp.risk_label,
         "trigger_reason": cp.trigger_reason,
+        "trigger_metrics": list(cp.trigger_metrics),
     }
 
 

@@ -9,6 +9,7 @@ from typing import Literal
 
 type IntervalMiles = Literal[10, 25, 50]
 type HeatmapStatus = Literal["ok", "temporarily_unavailable"]
+type WeatherMetric = Literal["wind", "rain", "snow"]
 
 
 class RiskTier(IntEnum):
@@ -88,6 +89,8 @@ class CheckpointEvaluation:
     risk_level: RiskTier | None
     risk_label: str | None
     trigger_reason: str | None
+    # Hazards that set risk_level (several on a tie); empty when Low or unforecast.
+    trigger_metrics: tuple[WeatherMetric, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
