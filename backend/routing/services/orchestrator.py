@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Final
 
 from django.conf import settings
 
-from routing.services import tomtom, weather
+from routing.services import briefing, tomtom, weather
 from routing.services.geospatial import (
     compute_route_travel_time_sec,
     sample_route_checkpoints,
@@ -213,7 +213,7 @@ def analyze_trip(command: AnalyzeTripCommand) -> AnalyzeTripResult:
         load_weight_lb=command.load_weight_lb,
         temporarily_unavailable=wx_outcome.heatmap_quota_skipped,
     )
-    return AnalyzeTripResult(
+    result = AnalyzeTripResult(
         departure_utc=departure_utc,
         origin_tz=origin_tz,
         destination_tz=destination_tz,
@@ -233,6 +233,7 @@ def analyze_trip(command: AnalyzeTripCommand) -> AnalyzeTripResult:
             wx_outcome=wx_outcome,
         ),
     )
+    return replace(result, analysis_id=briefing.remember_trip(result, command))
 
 
 def _serialize_checkpoint(cp: CheckpointEvaluation) -> dict[str, object]:
@@ -310,6 +311,7 @@ def serialize_trip_result(result: AnalyzeTripResult) -> dict[str, object]:
             "stale_weather_used": result.stale_weather_used,
             "recommended_route_id": result.recommended_route_id,
             "recommendation_reason": result.recommendation_reason,
+            "analysis_id": result.analysis_id,
         },
         "routes": [_serialize_route(route) for route in result.routes],
         "heatmap": {

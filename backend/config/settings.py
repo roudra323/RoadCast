@@ -154,6 +154,7 @@ REST_FRAMEWORK: dict[str, Any] = {
     "DEFAULT_THROTTLE_RATES": {
         "analyze": os.getenv("THROTTLE_RATE_ANALYZE", "10/min"),
         "geocode": os.getenv("THROTTLE_RATE_GEOCODE", "60/min"),
+        "briefing": os.getenv("THROTTLE_RATE_BRIEFING", "10/min"),
     },
     "NUM_PROXIES": int(os.getenv("DRF_NUM_PROXIES", "1")),
     "EXCEPTION_HANDLER": "routing.api.exceptions.api_exception_handler",
@@ -178,3 +179,16 @@ WEATHER_FRESH_WINDOW_SEC: int = 1800  # 30 minutes
 OPEN_METEO_MAX_LOCATIONS_PER_MIN: int = int(
     os.getenv("OPEN_METEO_MAX_LOCATIONS_PER_MIN", "480"),
 )
+
+# AI trip briefing (Gemini). Server-side only; the feature is off when no keys are set.
+# One key per Google Cloud project; models are tried best-first, then across projects.
+# OpenRouter, tried before Gemini. Free models only; the key stays server-side.
+OPENROUTER_API_KEY: str = os.getenv("OPENROUTER_API_KEY", "")
+OPENROUTER_MODELS: list[str] = _split_csv_env("OPENROUTER_MODELS", default=[])
+GEMINI_API_KEYS: list[str] = _split_csv_env("GEMINI_API_KEYS", default=[])
+GEMINI_MODELS: list[str] = _split_csv_env("GEMINI_MODELS", default=[])
+GEMINI_TIMEOUT_SEC: float = float(os.getenv("GEMINI_TIMEOUT_SEC", "20.0"))
+GEMINI_COOLDOWN_SEC: int = int(os.getenv("GEMINI_COOLDOWN_SEC", "60"))
+# Whole fallback chain must finish before the frontend's 30 s request timeout.
+GEMINI_TOTAL_BUDGET_SEC: float = float(os.getenv("GEMINI_TOTAL_BUDGET_SEC", "25.0"))
+BRIEFING_CACHE_TTL_SEC: int = int(os.getenv("BRIEFING_CACHE_TTL_SEC", "1800"))

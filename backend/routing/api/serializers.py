@@ -38,6 +38,12 @@ class LocationPointSerializer(serializers.Serializer[dict[str, object]]):
         return fields
 
 
+class BriefingRequestSerializer(serializers.Serializer[dict[str, object]]):
+    """Validate POST /api/routes/briefing: only an analysis_id, never free text."""
+
+    analysis_id = serializers.UUIDField()
+
+
 class AnalyzeRouteRequestSerializer(serializers.Serializer[dict[str, object]]):
     """Validate POST /api/routes/analyze payload and build an immutable command."""
 

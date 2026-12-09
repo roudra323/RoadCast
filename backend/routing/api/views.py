@@ -11,9 +11,13 @@ from rest_framework.response import Response
 from rest_framework.throttling import BaseThrottle
 from rest_framework.views import APIView
 
-from routing.api.serializers import AnalyzeRouteRequestSerializer, GeocodeQuerySerializer
-from routing.api.throttles import SCOPE_ANALYZE, SCOPE_GEOCODE
-from routing.services import orchestrator
+from routing.api.serializers import (
+    AnalyzeRouteRequestSerializer,
+    BriefingRequestSerializer,
+    GeocodeQuerySerializer,
+)
+from routing.api.throttles import SCOPE_ANALYZE, SCOPE_BRIEFING, SCOPE_GEOCODE
+from routing.services import briefing, orchestrator
 
 
 class HealthView(APIView):
@@ -57,5 +61,27 @@ class AnalyzeRouteView(APIView):
         result = orchestrator.analyze_trip(command)
         return Response(
             orchestrator.serialize_trip_result(result),
+            status=status.HTTP_200_OK,
+        )
+
+
+class BriefingView(APIView):
+    """AI trip briefing narrating a recent analysis; accepts only its analysis_id."""
+
+    throttle_scope = SCOPE_BRIEFING
+
+    def post(self, request: Request) -> Response:
+        """Validate the analysis_id and return the cached or newly generated briefing."""
+        serializer = BriefingRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        result = briefing.get_briefing(str(serializer.validated_data["analysis_id"]))
+        return Response(
+            {
+                "analysis_id": result.analysis_id,
+                "headline": result.headline,
+                "summary": result.summary,
+                "watch_outs": list(result.watch_outs),
+                "model": result.model,
+            },
             status=status.HTTP_200_OK,
         )
