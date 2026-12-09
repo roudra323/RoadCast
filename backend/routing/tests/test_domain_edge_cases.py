@@ -288,3 +288,16 @@ def test_reason_does_not_claim_a_weather_tie_when_nothing_is_forecast() -> None:
     assert build_recommendation_reason(ranked) == (
         "No weather forecast available yet; ranked by travel time; 10 min faster than Route B."
     )
+
+
+def test_reason_never_prints_equal_averages_for_a_win() -> None:
+    """1.052 vs 1.054 must not read as "1.05 vs. 1.05" when lower average risk decides."""
+    ranked = rank_routes(
+        [
+            _route("route-c", 3000, _metrics(avg=1.054)),
+            _route("route-b", 3600, _metrics(avg=1.052)),
+        ],
+    )
+    assert build_recommendation_reason(ranked) == (
+        "Tied on Severe and High miles; lower average risk (1.052 on Route B vs. 1.054 on Route C)."
+    )

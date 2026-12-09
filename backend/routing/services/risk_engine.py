@@ -186,6 +186,15 @@ def _short_route_name(label: str) -> str:
     return label.split(" (", 1)[0].strip() or label
 
 
+def _format_distinct_pair(first: float, second: float) -> tuple[str, str]:
+    """Format two averages with the fewest decimals (2-4) that show them as different."""
+    for decimals in (2, 3):
+        left, right = f"{first:.{decimals}f}", f"{second:.{decimals}f}"
+        if left != right:
+            return left, right
+    return f"{first:.4f}", f"{second:.4f}"
+
+
 def _compare_primary_factor(best: EvaluatedRoute, runner_up: EvaluatedRoute) -> str:
     """Explain the exact priority level where Route #1 outperformed Route #2."""
     b_name = _short_route_name(best.label)
@@ -218,9 +227,10 @@ def _compare_primary_factor(best: EvaluatedRoute, runner_up: EvaluatedRoute) -> 
         and sm.avg_risk is not None
         and round(bm.avg_risk, 4) < round(sm.avg_risk, 4)
     ):
+        best_avg, runner_avg = _format_distinct_pair(bm.avg_risk, sm.avg_risk)
         return (
-            f"Tied on Severe and High miles; lower average risk ({bm.avg_risk:.2f} on {b_name} "
-            f"vs. {sm.avg_risk:.2f} on {s_name})."
+            f"Tied on Severe and High miles; lower average risk ({best_avg} on {b_name} "
+            f"vs. {runner_avg} on {s_name})."
         )
     if bm.avg_risk is not None and sm.avg_risk is None:
         return f"Tied on Severe and High miles; {b_name} has available forecast coverage."
