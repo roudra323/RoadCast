@@ -123,7 +123,9 @@ clock), the **cargo weight** and a **checkpoint interval** (every 10, 25 or 50 m
 
 ### Route results
 - **Route cards ranked #1–#3** with drive time, distance, local arrival time, the difference from
-  the fastest route, a bar of miles at each risk level, and the average risk.
+  the fastest route, a bar of miles at each risk level, and the average risk. The average gains a
+  third or fourth decimal only when two routes would otherwise look tied (1.048 vs 1.052, not
+  1.05 vs 1.05).
 - **"Why #1"**, for example *"Tied on Severe and High miles; lower average risk (1.04 on Route B
   vs. 1.05 on Route C)."*
 - **Hazard chips** such as *Severe · 25 mi* jump the map and timeline to that stretch.

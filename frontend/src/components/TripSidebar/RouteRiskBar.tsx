@@ -7,10 +7,11 @@ import { buildRiskMileageSegments } from "@/utils/riskMileage";
 export interface RouteRiskBarProps {
   readonly metrics: RouteMetrics;
   readonly distanceMiles: number;
+  readonly avgRiskDecimals: number;
 }
 
 /** Proportional risk-mileage bar with the backend's average risk and any forecast gap. */
-export function RouteRiskBar({ metrics, distanceMiles }: RouteRiskBarProps) {
+export function RouteRiskBar({ metrics, distanceMiles, avgRiskDecimals }: RouteRiskBarProps) {
   const segments = buildRiskMileageSegments(metrics, distanceMiles);
   // Spelled out in text too, so the breakdown never depends on colour or hover alone.
   const breakdown = segments.map((seg) => `${seg.label} ${formatMiles(seg.miles)}`).join(" · ");
@@ -44,7 +45,7 @@ export function RouteRiskBar({ metrics, distanceMiles }: RouteRiskBarProps) {
       </Typography>
 
       <Stack direction="row" sx={{ gap: 1, alignItems: "center" }}>
-        <AvgRiskInfo avgRisk={metrics.avg_risk} />
+        <AvgRiskInfo avgRisk={metrics.avg_risk} decimals={avgRiskDecimals} />
         {metrics.forecast_coverage_pct < 99.5 ? (
           <Typography variant="caption" sx={{ color: "text.secondary" }}>
             · Forecast covers {metrics.forecast_coverage_pct.toFixed(0)}%

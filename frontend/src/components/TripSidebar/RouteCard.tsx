@@ -32,6 +32,8 @@ export interface RouteCardProps {
   readonly delta: FastestRouteDelta | undefined;
   readonly hosApplied: boolean;
   readonly recommendationReason: string | null;
+  /** Decimals for the average risk, chosen across all cards (see pickAvgRiskDecimals). */
+  readonly avgRiskDecimals: number;
   readonly isSelected: boolean;
   readonly onSelect: (routeId: string) => void;
   readonly onFocusHazard: (routeId: string, level: RiskLevel) => void;
@@ -135,7 +137,11 @@ export function RouteCard(props: RouteCardProps) {
       </CardActionArea>
 
       <Stack spacing={1} sx={{ px: 1.5, pb: 1.25 }}>
-        <RouteRiskBar metrics={route.metrics} distanceMiles={route.distance_miles} />
+        <RouteRiskBar
+          metrics={route.metrics}
+          distanceMiles={route.distance_miles}
+          avgRiskDecimals={props.avgRiskDecimals}
+        />
         <HazardChips
           metrics={route.metrics}
           routeName={shortName}

@@ -287,9 +287,8 @@ def _serialize_route(route: EvaluatedRoute) -> dict[str, object]:
             "high_miles": round(route.metrics.high_miles, 2),
             "moderate_miles": round(route.metrics.moderate_miles, 2),
             "low_miles": round(route.metrics.low_miles, 2),
-            "avg_risk": (
-                round(route.metrics.avg_risk, 2) if route.metrics.avg_risk is not None else None
-            ),
+            # Full precision: the UI picks how many decimals keep the routes distinguishable.
+            "avg_risk": route.metrics.avg_risk,
             "forecast_coverage_pct": round(route.metrics.forecast_coverage_pct, 1),
         },
         "checkpoints": [_serialize_checkpoint(cp) for cp in route.checkpoints],

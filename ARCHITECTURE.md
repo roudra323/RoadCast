@@ -192,7 +192,7 @@ All backend calculations execute strictly in UTC; the UI anchors displayed clock
    $$m_0 = \frac{c_1 - c_0}{2}, \qquad m_k = \frac{c_{k+1} - c_{k-1}}{2} \;\; (0 < k < n - 1), \qquad m_{n-1} = \frac{c_{n-1} - c_{n-2}}{2}$$
    The telescoping sum equals $L_{\text{total}}$ cleanly.
 5. **Display Geometry Simplification & Precision Rounding:**
-   After checkpoint extraction finishes on the full-detail polyline, simplify the `geometry.coordinates` array returned to the frontend using a pure-Python iterative Ramer-Douglas-Peucker implementation (tolerance $\epsilon = 0.0005^\circ$, roughly 50 meters—imperceptible at highway map zoom while reducing 10,000-vertex polylines by an order of magnitude without adding `shapely`/GEOS container bloat). Round all output lat/lon coordinates to 5 decimal places and weather readings to 2 decimal places.
+   After checkpoint extraction finishes on the full-detail polyline, simplify the `geometry.coordinates` array returned to the frontend using a pure-Python iterative Ramer-Douglas-Peucker implementation (tolerance $\epsilon = 0.0005^\circ$, roughly 50 meters—imperceptible at highway map zoom while reducing 10,000-vertex polylines by an order of magnitude without adding `shapely`/GEOS container bloat). Round all output lat/lon coordinates to 5 decimal places and weather readings to 2 decimal places. `metrics.avg_risk` is sent unrounded: ranking compares it at 4 decimals, and the frontend picks the fewest display decimals (2–4) at which routes ranked apart never read as equal.
 
 ### 5.4 Open-Meteo Batching, Unified $0.1^\circ$ Cache, Stale Fallback & Quota Guard (`weather.py`)
 
