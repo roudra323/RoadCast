@@ -14,7 +14,7 @@ These rules apply across the entire repository (`frontend/`, `backend/`, and inf
 
 ## 1. General Software Engineering Standards
 
-- **Clarity & Correctness Over Cleverness**: Favor small, pure, single-responsibility functions (aim for `< 50` lines per function and `< 250` lines per module). Avoid premature abstractions, deep inheritance hierarchies, and hidden side effects.
+- **Clarity & Correctness Over Cleverness**: Favor small, pure, single-responsibility functions (aim for `< 50` lines per function and `< 250` lines per module). These are guidelines, not hard caps: closely related code may go over them; never split cohesive logic into artificial pieces just to stay under a number. Avoid premature abstractions, deep inheritance hierarchies, and hidden side effects.
 - **Explicit Units in Identifiers**: Always encode physical units and timezones directly in variable, parameter, and field names:
   - Distance: `distance_miles`, `interval_miles`, `segment_miles`
   - Weight: `load_weight_lb`, `gross_weight_kg`, `tare_weight_lb`

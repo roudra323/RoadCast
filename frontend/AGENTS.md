@@ -40,7 +40,7 @@ Every backend integration inside `src/features/<feature>/` must strictly separat
 
 - **Component Structure**:
   - Functional components only, one primary exported component per file, explicit `Props` type (`readonly` fields).
-  - Keep UI components focused (`< 180` lines). Move pure math, formatting, and GeoJSON builders into `src/utils/` with dedicated Vitest unit tests.
+  - Keep UI components focused (aim for `< 180` lines; closely related markup and logic may go over rather than being split artificially). Move pure math, formatting, and GeoJSON builders into `src/utils/` with dedicated Vitest unit tests.
 - **State Minimization & Derived Values**:
   - Compute derived values inline during render (or inside `useMemo` when measurably expensive, such as building 49-hour GeoJSON `FeatureCollection`s).
   - **Never** mirror props or query results into `useState` via `useEffect`.
