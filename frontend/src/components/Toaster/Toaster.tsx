@@ -2,6 +2,7 @@ import { Stack } from "@mui/material";
 import { useSyncExternalStore } from "react";
 import { dismissToast, getToastSnapshot, subscribeToasts } from "@/lib/toastStore";
 import { ToastCard } from "./ToastCard";
+import { ToastExit } from "./ToastExit";
 
 /** Fixed stack of app-wide notifications, fed by `pushToast` / `showErrorToast`. */
 export function Toaster() {
@@ -13,7 +14,7 @@ export function Toaster() {
       component="section"
       aria-label="Notifications"
       aria-live="polite"
-      spacing={1}
+      // Each toast carries its own gap (see ToastExit) so the gap closes with it.
       sx={(theme) => ({
         position: "fixed",
         zIndex: theme.zIndex.snackbar,
@@ -25,7 +26,9 @@ export function Toaster() {
       })}
     >
       {toasts.map((toast) => (
-        <ToastCard key={toast.id} toast={toast} onDismiss={dismissToast} />
+        <ToastExit key={toast.id} onExited={() => dismissToast(toast.id)}>
+          {(requestExit) => <ToastCard toast={toast} onDismiss={requestExit} />}
+        </ToastExit>
       ))}
     </Stack>
   );

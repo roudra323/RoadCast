@@ -1,12 +1,13 @@
-import CheckCircleOutlineIcon from "@mui/icons-material/CheckCircleOutline";
-import CloseIcon from "@mui/icons-material/Close";
-import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
-import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
-import WarningAmberIcon from "@mui/icons-material/WarningAmber";
+import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
+import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
+import ErrorRoundedIcon from "@mui/icons-material/ErrorRounded";
+import InfoRoundedIcon from "@mui/icons-material/InfoRounded";
+import WarningRoundedIcon from "@mui/icons-material/WarningRounded";
 import { Box, Button, IconButton, Paper, Stack, Typography } from "@mui/material";
 import { alpha, keyframes } from "@mui/material/styles";
 import type { ReactNode } from "react";
 import { DEFAULT_AUTO_HIDE_MS, type Toast, type ToastSeverity } from "@/lib/toastStore";
+import { TOAST_EASE_OUT } from "./ToastExit";
 
 const slideIn = keyframes`
   from { opacity: 0; transform: translateX(24px) scale(0.98); }
@@ -19,15 +20,16 @@ const drain = keyframes`
 `;
 
 const ICONS: Readonly<Record<ToastSeverity, ReactNode>> = {
-  error: <ErrorOutlineIcon fontSize="small" />,
-  warning: <WarningAmberIcon fontSize="small" />,
-  info: <InfoOutlinedIcon fontSize="small" />,
-  success: <CheckCircleOutlineIcon fontSize="small" />,
+  error: <ErrorRoundedIcon fontSize="small" />,
+  warning: <WarningRoundedIcon fontSize="small" />,
+  info: <InfoRoundedIcon fontSize="small" />,
+  success: <CheckCircleRoundedIcon fontSize="small" />,
 };
 
 export interface ToastCardProps {
   readonly toast: Toast;
-  readonly onDismiss: (id: number) => void;
+  /** Starts the animated exit; the parent removes the toast once it finishes. */
+  readonly onDismiss: () => void;
 }
 
 export function ToastCard({ toast, onDismiss }: ToastCardProps) {
@@ -38,19 +40,20 @@ export function ToastCard({ toast, onDismiss }: ToastCardProps) {
     <Paper
       role={toast.severity === "error" ? "alert" : "status"}
       elevation={6}
-      sx={{
+      sx={(theme) => ({
         position: "relative",
         overflow: "hidden",
         width: "100%",
         borderRadius: 2,
-        borderLeft: 4,
-        borderColor: accent,
+        // A full tinted border carries the severity; no one-sided accent bar.
+        border: 1,
+        borderColor: alpha(theme.palette[toast.severity].main, 0.45),
         pointerEvents: "auto",
-        animation: `${slideIn} 180ms ease-out`,
+        animation: `${slideIn} 220ms ${TOAST_EASE_OUT}`,
         // Hovering pauses the countdown so the user can finish reading.
         "&:hover .toast-countdown": { animationPlayState: "paused" },
         "@media (prefers-reduced-motion: reduce)": { animation: "none" },
-      }}
+      })}
     >
       <Stack direction="row" spacing={1.25} sx={{ p: 1.5, pr: 1 }}>
         <Box
@@ -85,7 +88,7 @@ export function ToastCard({ toast, onDismiss }: ToastCardProps) {
               color={toast.severity}
               onClick={() => {
                 toast.onAction?.();
-                onDismiss(toast.id);
+                onDismiss();
               }}
               sx={{ mt: 0.5, ml: -1, fontWeight: 700 }}
             >
@@ -96,17 +99,17 @@ export function ToastCard({ toast, onDismiss }: ToastCardProps) {
         <IconButton
           size="small"
           aria-label="Dismiss notification"
-          onClick={() => onDismiss(toast.id)}
+          onClick={onDismiss}
           sx={{ alignSelf: "flex-start", mt: -0.25 }}
         >
-          <CloseIcon fontSize="small" />
+          <CloseRoundedIcon fontSize="small" />
         </IconButton>
       </Stack>
       {autoHideMs !== null ? (
         <Box
           key={toast.repeat}
           className="toast-countdown"
-          onAnimationEnd={() => onDismiss(toast.id)}
+          onAnimationEnd={onDismiss}
           sx={{
             position: "absolute",
             left: 0,
