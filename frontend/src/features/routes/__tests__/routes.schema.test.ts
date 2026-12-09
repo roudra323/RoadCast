@@ -55,6 +55,7 @@ describe("routes Zod schemas", () => {
         recommended_route_id: "route-a",
         recommendation_reason:
           "Fewest Severe weather miles (0 mi on Route A vs. 25 mi on Route B).",
+        analysis_id: "7f3c9a2e-0b1d-4c55-9a7e-2f1e6d3c8b90",
       },
       routes: [
         {

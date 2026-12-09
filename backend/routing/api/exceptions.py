@@ -68,6 +68,20 @@ class UpstreamTimeoutError(DomainError):
     error_code = "upstream_timeout"
 
 
+class AiUnavailableError(DomainError):
+    """Raised when no Gemini model/project can produce a briefing (unconfigured, busy, failed)."""
+
+    status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+    error_code = "ai_unavailable"
+
+
+class AnalysisExpiredError(DomainError):
+    """Raised when a briefing is requested for an unknown or expired analysis_id."""
+
+    status_code = status.HTTP_404_NOT_FOUND
+    error_code = "analysis_expired"
+
+
 class FeatureNotReadyError(DomainError):
     """Temporary stub exception for unimplemented service endpoints during scaffolding."""
 
@@ -160,6 +174,7 @@ _FIELD_LABELS: Final[dict[str, str]] = {
     "apply_hos_breaks": "HOS breaks",
     "demo_storm_mode": "Demo storm mode",
     "q": "Search text",
+    "analysis_id": "Analysis ID",
     "non_field_errors": "Request",
 }
 

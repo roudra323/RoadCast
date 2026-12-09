@@ -71,7 +71,7 @@ RoadCast/
 │   │   │   ├── urls.py              # /api/health, /api/geocode, /api/routes/analyze
 │   │   │   ├── views.py             # Thin DRF APIViews: GeocodeView, AnalyzeRouteView, HealthView
 │   │   │   ├── serializers.py       # Strict DRF request/response serializers
-│   │   │   ├── throttles.py         # Scoped rate-limit constants (analyze: 10/min, geocode: 60/min)
+│   │   │   ├── throttles.py         # Scoped rate-limit constants (analyze: 10/min, geocode: 60/min, briefing: 10/min)
 │   │   │   └── exceptions.py        # Consistent JSON error envelope + specific error codes (§6)
 │   │   ├── services/
 │   │   │   ├── tomtom.py            # TomTom Search v2 + Routing v1 (truck mode) + route cache & fallback
@@ -99,7 +99,7 @@ RoadCast/
 * **Gunicorn Single-Process Threading (`Dockerfile`):** Run `gunicorn config.wsgi:application --workers 1 --worker-class gthread --threads 4 --timeout 60` paired with Azure Container Apps **`maxReplicas: 1`**. This keeps I/O-bound TomTom and Open-Meteo requests concurrent across 4 threads on a `0.25 vCPU` / `0.5 GiB` container while keeping `LocMemCache` and the `threading.Lock`-protected quota counter coherent inside a single process.
 * **Parallel Weather Batches:** Use `concurrent.futures.ThreadPoolExecutor(max_workers=4)` inside `weather.py` to dispatch chunked Open-Meteo HTTP calls concurrently.
 * **Response Compression:** Enable `django.middleware.gzip.GZipMiddleware` near the top of `MIDDLEWARE` to compress simplified route GeoJSON and 49-hour heatmap payloads before transmission.
-* **Public Endpoint Rate Limiting:** Configure DRF `ScopedRateThrottle` (`"analyze": "10/min"`, `"geocode": "60/min"`) to protect both TomTom and Open-Meteo quotas on the public hosted URL while leaving normal autocomplete typing unaffected.
+* **Public Endpoint Rate Limiting:** Configure DRF `ScopedRateThrottle` (`"analyze": "10/min"`, `"geocode": "60/min"`, `"briefing": "10/min"`) to protect both TomTom and Open-Meteo quotas on the public hosted URL while leaving normal autocomplete typing unaffected.
 * **Environment-Switched Cache (`MAX_ENTRIES` Fix):** Django's default `MAX_ENTRIES` is only `300`, which would evict cached weather cells by the second search. Raise `MAX_ENTRIES` to `20000` (each cell is roughly ~10 KB, so even 5,000 cached cells stay around ~50 MB):
 
 ```python
@@ -324,7 +324,8 @@ Proxies TomTom Search API v2 geocoding (cached server-side) and attaches offline
     "hos_applied": false,
     "stale_weather_used": false,
     "recommended_route_id": "route-a",
-    "recommendation_reason": "Fewest Severe weather miles (25 mi on Route A vs. 75 mi on Route B)."
+    "recommendation_reason": "Fewest Severe weather miles (25 mi on Route A vs. 75 mi on Route B).",
+    "analysis_id": "7f3c9a2e-0b1d-4c55-9a7e-2f1e6d3c8b90"
   },
   "routes": [
     {
@@ -396,6 +397,32 @@ Proxies TomTom Search API v2 geocoding (cached server-side) and attaches offline
 
 When `?debug=1` is passed, the response includes an additional `"debug"` object (`cache_backend`, `route_cache_hit`, `open_meteo_locations`, `weather_cache_hits`, `weather_cache_misses`, `stale_cells_served`) so caching behavior can be verified directly during development and Loom demos without cluttering normal payloads.
 
+`meta.analysis_id` is a random UUID for this analysis. The backend caches a compact fact sheet for it (the ranked routes, their mileage by risk, up to three worst stretches per route with local arrival times and reasons, and the trip flags) for `BRIEFING_CACHE_TTL_SEC` (30 minutes). It is only used by the AI briefing below.
+
+### `POST /api/routes/briefing` *(throttled at `10/min`)*
+
+Optional AI trip briefing for an analysis that was just shown. The request body is only `{"analysis_id": "<uuid>"}`; free text is rejected by the serializer.
+
+```json
+{
+  "analysis_id": "7f3c9a2e-0b1d-4c55-9a7e-2f1e6d3c8b90",
+  "headline": "Take Route B to avoid Severe crosswinds on I-80.",
+  "summary": "Route B stays Low or Moderate all the way. Route A crosses Severe wind near mile 125 ...",
+  "watch_outs": ["Severe wind near mile 125 around 4:38 AM MST on Route A."],
+  "model": "<model-id>"
+}
+```
+
+**AI briefing guardrails:**
+* **Narration only.** The model receives the cached fact sheet, never the request, and is told the ranking and risk levels are final. All scoring stays in `risk_engine.py`; times are pre-formatted in each place's IANA zone so the model does no time math.
+* **One call per analysis.** The validated briefing is cached under the same `analysis_id`, so repeats and refreshes do not call an AI provider again.
+* **Provider order** (`ai_chain.py`): free OpenRouter models first, then Gemini. A provider with no key is skipped; with neither, the feature is off.
+* **OpenRouter, free models only** (`openrouter.py`). `OPENROUTER_MODELS` are tried in order; only ids ending in `:free` and the `openrouter/free` router are ever called, so a typo cannot create a charge. Requests use a strict `json_schema` response format, low reasoning effort, and `provider.require_parameters` so only endpoints that honour the schema are used. The daily free limit (`429 free-models-per-day`, paused until `X-RateLimit-Reset`), `402` (no credit) and `401`/`403` pause all of OpenRouter; any other failure (busy model, `404`, an unsupported `400`, timeout, unusable answer) pauses only that model. The key is sent only as a Bearer header.
+* **Gemini fallback across models and projects** (`gemini.py`). `GEMINI_MODELS` are tried best-first on every key in `GEMINI_API_KEYS` (one key per Google Cloud project), then the next model. `429`/`5xx` put that (project, model) pair on cooldown (`Retry-After` or Google `RetryInfo`, else `GEMINI_COOLDOWN_SEC`); a timeout means the model is slow, so it is skipped on every project; `401`/`403` skips the whole project for 10 minutes; `400` fails fast. Cooldowns live in process memory behind a lock.
+* **Time budget.** Both providers share `GEMINI_TOTAL_BUDGET_SEC` (25 s, under the frontend's 30 s request timeout); each attempt gets at most `GEMINI_TIMEOUT_SEC` or the time left, whichever is shorter. Requests ask for low thinking (`thinkingLevel: "low"`) so answers come back in seconds; a model that rejects that option is retried once without it and remembered.
+* **Fail closed.** Structured JSON output (`responseSchema`), temperature `0.2`, and server-side validation of every field and length. Truncated, blocked or malformed answers become `ai_unavailable`, and the frontend hides the card instead of showing an error.
+* **Secrets.** Keys travel only in headers (`Authorization` for OpenRouter, `x-goog-api-key` for Gemini) and are never logged (logs say "project #N"). With no keys configured the feature is off.
+
 ### `GET /api/health`
 
 Lightweight liveness/readiness endpoint returning `{"status": "ok"}` for Azure Container Apps probes.
@@ -415,6 +442,8 @@ Every failure returns the same JSON envelope, `{"error": {"code": str, "message"
 | 502 | `no_route_found` | TomTom cannot build a truck-legal route between the points. |
 | 502 / 504 | `routing_unavailable`, `geocode_unavailable`, `weather_unavailable` | The named provider failed (502) or timed out (504). |
 | 502 | `provider_not_configured` | The server has no TomTom key configured. |
+| 404 | `analysis_expired` | Briefing requested for an unknown `analysis_id` or one older than 30 minutes. |
+| 503 | `ai_unavailable` | AI briefing is not configured, every model/project is busy, or the answer failed validation. |
 | 500 | `internal_error` | Unexpected server bug; logged server-side, generic message to the client. |
 
 ---
@@ -554,7 +583,7 @@ Designed to demonstrate Docker + Redis locally while keeping live Azure hosting 
 
 ### Security & Operational Guardrails
 
-1. **Strict Secret Isolation:** Store `TOMTOM_API_KEY` and `DJANGO_SECRET_KEY` exclusively in Azure Container Apps secrets—outside frontend `VITE_*` variables.
+1. **Strict Secret Isolation:** Store `TOMTOM_API_KEY`, `OPENROUTER_API_KEY`, `GEMINI_API_KEYS` and `DJANGO_SECRET_KEY` exclusively in Azure Container Apps secrets—outside frontend `VITE_*` variables.
 2. **CORS, Throttling & Input Bounds:** Restrict `CORS_ALLOWED_ORIGINS` to the deployed SPA domain and localhost; enforce strict coordinate, weight, departure-window, and interval bounds inside DRF serializers alongside `ScopedRateThrottle`.
 3. **Student Region Flexibility:** Azure for Students restricts resource creation to account-specific regions (`centralindia`, `koreacentral`, `uaenorth`, etc.), which excludes Azure Maps and Azure Static Web Apps; deploying Django to Azure Container Apps in an allowed region paired with TomTom APIs (no region locks) keeps hosting reliable and cost-free.
 

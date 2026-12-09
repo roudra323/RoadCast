@@ -124,6 +124,8 @@ export const routeMetaSchema = z.object({
   stale_weather_used: z.boolean(),
   recommended_route_id: z.string(),
   recommendation_reason: z.string(),
+  /** Short-lived handle for POST /api/routes/briefing (expires after about 30 minutes). */
+  analysis_id: z.string().nullable(),
 });
 
 export const debugTelemetrySchema = z.object({

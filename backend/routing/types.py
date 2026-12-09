@@ -190,6 +190,8 @@ class AnalyzeTripResult:
     routes: tuple[EvaluatedRoute, ...]
     heatmap: HeatmapPayload
     debug: DebugTelemetry | None
+    # Short-lived handle for POST /api/routes/briefing; set once the facts are cached.
+    analysis_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -277,3 +279,11 @@ class WeatherBatchOutcome:
     cache_misses: int
     stale_cells_served: int
     heatmap_quota_skipped: bool
+
+
+@dataclass(frozen=True, slots=True)
+class AiAnswer:
+    """Parsed JSON answer from an AI provider and the model id that produced it."""
+
+    payload: object
+    model: str

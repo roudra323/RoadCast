@@ -334,6 +334,9 @@ def test_analyze_endpoint_end_to_end_cache_and_demo_storm_isolation(
     assert len(body["heatmap"]["points"]) > 0
     assert body["debug"]["route_cache_hit"] is False
     assert body["debug"]["open_meteo_locations"] > 0
+    analysis_id = body["meta"]["analysis_id"]
+    assert isinstance(analysis_id, str)
+    assert isinstance(cache.get(f"briefing-facts:{analysis_id}"), dict)
 
     second = client.post(
         "/api/routes/analyze?debug=1",
