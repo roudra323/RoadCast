@@ -5,14 +5,16 @@ from __future__ import annotations
 import json
 import time
 from collections.abc import Callable
+from functools import partial
+from json import dumps
 
 import httpx
 import pytest
 from django.test import override_settings
 
 from routing.api.exceptions import AiUnavailableError
-from routing.services import ai_chain, gemini, openrouter
-from routing.types import AiAnswer
+from routing.services import ai_chain, briefing, gemini, openrouter
+from routing.tests.factories import AiAnswer
 
 SCHEMA: dict[str, object] = {
     "type": "object",
@@ -63,6 +65,7 @@ def _run() -> AiAnswer:
         system_instruction="s",
         user_text="u",
         response_schema=SCHEMA,
+        parse=AiAnswer,
         deadline_mono=time.monotonic() + 20,
     )
 
@@ -87,7 +90,7 @@ def test_request_shape_and_key_only_in_header(monkeypatch: pytest.MonkeyPatch) -
     assert "or-key" not in url
     assert body["response_format"] == {
         "type": "json_schema",
-        "json_schema": {"name": "trip_briefing", "strict": True, "schema": SCHEMA},
+        "json_schema": {"name": "roadcast_answer", "strict": True, "schema": SCHEMA},
     }
     assert body["reasoning"] == {"effort": "low", "exclude": True}
     assert body["provider"] == {"require_parameters": True}
@@ -107,7 +110,10 @@ def test_paid_model_in_settings_is_never_called(monkeypatch: pytest.MonkeyPatch)
         httpx.Response(429, json={"error": {"message": "model-a is rate-limited upstream"}}),
         httpx.Response(404, json={"error": {"message": "No endpoints found"}}),
         httpx.Response(400, json={"error": {"message": "response_format unsupported"}}),
+        httpx.Response(403, json={"error": {"message": "input was flagged"}}),
         httpx.Response(503),
+        httpx.Response(200, text="   "),
+        httpx.Response(200, json={"choices": None}),
         _ok("not json"),
         _ok('{"headline": "cut', finish_reason="length"),
     ],
@@ -163,7 +169,9 @@ def test_code_fenced_json_is_accepted(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _chain() -> AiAnswer:
     """Call the provider chain."""
-    return ai_chain.generate_json(system_instruction="s", user_text="u", response_schema=SCHEMA)
+    return ai_chain.generate_json(
+        system_instruction="s", user_text="u", response_schema=SCHEMA, parse=AiAnswer
+    )
 
 
 @override_settings(
@@ -224,3 +232,38 @@ def test_gemini_schema_conversion() -> None:
         "propertyOrdering": ["headline"],
         "required": ["headline"],
     }
+
+
+@override_settings(
+    OPENROUTER_API_KEY="or-key",
+    OPENROUTER_MODELS=FREE_MODELS,
+    GEMINI_API_KEYS=["g-key"],
+    GEMINI_MODELS=["gemini-a"],
+)
+def test_answer_that_breaks_the_feature_rules_is_retried_elsewhere(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Valid JSON that fails the feature's own checks counts as an unusable answer."""
+    too_long = {"headline": "x" * 201, "summary": "s", "watch_outs": []}
+    good = {"headline": "Take Route B.", "summary": "Calm all the way.", "watch_outs": []}
+
+    def _fake_post(
+        _self: httpx.Client, url: str, *, headers: object, json: object, timeout: object
+    ) -> httpx.Response:
+        del headers, json, timeout
+        if "openrouter" in url:
+            return _ok(dumps(too_long))
+        parts = [{"text": dumps(good)}]
+        return httpx.Response(
+            200, json={"candidates": [{"finishReason": "STOP", "content": {"parts": parts}}]}
+        )
+
+    monkeypatch.setattr(httpx.Client, "post", _fake_post)
+    result = ai_chain.generate_json(
+        system_instruction="s",
+        user_text="u",
+        response_schema=SCHEMA,
+        parse=partial(briefing.parse_briefing, analysis_id="id"),
+    )
+    assert result.headline == "Take Route B."
+    assert result.model == "gemini-a"

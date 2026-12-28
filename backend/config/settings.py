@@ -155,6 +155,8 @@ REST_FRAMEWORK: dict[str, Any] = {
         "analyze": os.getenv("THROTTLE_RATE_ANALYZE", "10/min"),
         "geocode": os.getenv("THROTTLE_RATE_GEOCODE", "60/min"),
         "briefing": os.getenv("THROTTLE_RATE_BRIEFING", "10/min"),
+        "ask": os.getenv("THROTTLE_RATE_ASK", "10/min"),
+        "trip_parse": os.getenv("THROTTLE_RATE_TRIP_PARSE", "10/min"),
     },
     "NUM_PROXIES": int(os.getenv("DRF_NUM_PROXIES", "1")),
     "EXCEPTION_HANDLER": "routing.api.exceptions.api_exception_handler",
@@ -187,7 +189,10 @@ OPENROUTER_API_KEY: str = os.getenv("OPENROUTER_API_KEY", "")
 OPENROUTER_MODELS: list[str] = _split_csv_env("OPENROUTER_MODELS", default=[])
 GEMINI_API_KEYS: list[str] = _split_csv_env("GEMINI_API_KEYS", default=[])
 GEMINI_MODELS: list[str] = _split_csv_env("GEMINI_MODELS", default=[])
+# Longest wait for one OpenRouter model, then for one Gemini model. Gemini answers in a few
+# seconds, so its shorter limit leaves time for the next model when one hangs.
 GEMINI_TIMEOUT_SEC: float = float(os.getenv("GEMINI_TIMEOUT_SEC", "20.0"))
+GEMINI_ATTEMPT_TIMEOUT_SEC: float = float(os.getenv("GEMINI_ATTEMPT_TIMEOUT_SEC", "5.0"))
 GEMINI_COOLDOWN_SEC: int = int(os.getenv("GEMINI_COOLDOWN_SEC", "60"))
 # Whole fallback chain must finish before the frontend's 30 s request timeout.
 GEMINI_TOTAL_BUDGET_SEC: float = float(os.getenv("GEMINI_TOTAL_BUDGET_SEC", "25.0"))

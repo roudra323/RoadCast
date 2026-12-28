@@ -9,7 +9,8 @@ from typing import Final
 
 from django.conf import settings
 
-from routing.services import briefing, tomtom, weather
+from routing.services import tomtom, weather
+from routing.services.analysis_facts import save_analysis_facts
 from routing.services.geospatial import (
     compute_route_travel_time_sec,
     sample_route_checkpoints,
@@ -233,7 +234,7 @@ def analyze_trip(command: AnalyzeTripCommand) -> AnalyzeTripResult:
             wx_outcome=wx_outcome,
         ),
     )
-    return replace(result, analysis_id=briefing.remember_trip(result, command))
+    return replace(result, analysis_id=save_analysis_facts(result, command))
 
 
 def _serialize_checkpoint(cp: CheckpointEvaluation) -> dict[str, object]:

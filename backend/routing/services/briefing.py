@@ -1,26 +1,24 @@
-"""AI trip briefing: keeps each analysis's facts briefly and narrates them with an AI model.
+"""AI trip briefing: describes an analysis's stored facts in plain English.
 
 The model only rewrites facts the backend already decided; it never scores, ranks or reroutes.
 The endpoint accepts nothing but an analysis_id, so it cannot be used as a general text generator,
-and each analysis triggers at most one AI call (later requests are served from cache).
+and each analysis gets at most one briefing (later requests are served from cache).
 """
 
 from __future__ import annotations
 
 import json
-import uuid
 from dataclasses import dataclass
+from functools import partial
 from typing import Final
 
 from django.conf import settings
 from django.core.cache import cache
 
-from routing.api.exceptions import AiUnavailableError, AnalysisExpiredError
+from routing.api.exceptions import InvalidAiAnswerError
 from routing.services import ai_chain
-from routing.services.briefing_facts import Facts, build_trip_facts
-from routing.types import AnalyzeTripCommand, AnalyzeTripResult
+from routing.services.analysis_facts import load_analysis_facts
 
-FACTS_CACHE_PREFIX: Final[str] = "briefing-facts:"
 BRIEFING_CACHE_PREFIX: Final[str] = "briefing:"
 MAX_HEADLINE_CHARS: Final[int] = 140
 MAX_SUMMARY_CHARS: Final[int] = 700
@@ -75,62 +73,35 @@ class TripBriefing:
     model: str
 
 
-def _ttl_sec() -> int:
-    """Return how long facts and briefings stay available."""
-    return int(getattr(settings, "BRIEFING_CACHE_TTL_SEC", 1800))
-
-
-def remember_trip(result: AnalyzeTripResult, command: AnalyzeTripCommand) -> str:
-    """Store this analysis's facts for a short time and return the new analysis_id."""
-    analysis_id = str(uuid.uuid4())
-    cache.set(f"{FACTS_CACHE_PREFIX}{analysis_id}", build_trip_facts(result, command), _ttl_sec())
-    return analysis_id
-
-
-def _clean_text(value: object, max_chars: int) -> str:
-    """Return trimmed single-spaced text, or raise when it is missing or too long."""
-    text = " ".join(value.split()) if isinstance(value, str) else ""
-    if not text or len(text) > max_chars:
-        msg = "The AI service returned a briefing that failed validation."
-        raise AiUnavailableError(msg)
-    return text
-
-
-def parse_briefing(payload: object, *, analysis_id: str, model: str) -> TripBriefing:
+def parse_briefing(payload: object, model: str, *, analysis_id: str) -> TripBriefing:
     """Validate the model's JSON against the briefing contract before anyone sees it."""
     if not isinstance(payload, dict):
-        msg = "The AI service returned a briefing that failed validation."
-        raise AiUnavailableError(msg)
+        raise InvalidAiAnswerError
     raw_items = payload.get("watch_outs")
     items = raw_items if isinstance(raw_items, list) else []
     return TripBriefing(
         analysis_id=analysis_id,
-        headline=_clean_text(payload.get("headline"), MAX_HEADLINE_CHARS),
-        summary=_clean_text(payload.get("summary"), MAX_SUMMARY_CHARS),
-        watch_outs=tuple(_clean_text(item, MAX_WATCH_OUT_CHARS) for item in items[:MAX_WATCH_OUTS]),
+        headline=ai_chain.clean_text(payload.get("headline"), MAX_HEADLINE_CHARS),
+        summary=ai_chain.clean_text(payload.get("summary"), MAX_SUMMARY_CHARS),
+        watch_outs=tuple(
+            ai_chain.clean_text(item, MAX_WATCH_OUT_CHARS) for item in items[:MAX_WATCH_OUTS]
+        ),
         model=model,
     )
 
 
 def get_briefing(analysis_id: str) -> TripBriefing:
     """Return the cached briefing, or generate it once from the stored facts."""
-    cached = cache.get(f"{BRIEFING_CACHE_PREFIX}{analysis_id}")
+    cache_key = f"{BRIEFING_CACHE_PREFIX}{analysis_id}"
+    cached = cache.get(cache_key)
     if isinstance(cached, TripBriefing):
         return cached
-    facts = cache.get(f"{FACTS_CACHE_PREFIX}{analysis_id}")
-    if not isinstance(facts, dict):
-        msg = "This analysis has expired. Run the analysis again to get a briefing."
-        raise AnalysisExpiredError(msg)
-    briefing = _generate(analysis_id, facts)
-    cache.set(f"{BRIEFING_CACHE_PREFIX}{analysis_id}", briefing, _ttl_sec())
-    return briefing
-
-
-def _generate(analysis_id: str, facts: Facts) -> TripBriefing:
-    """Ask the AI chain (free OpenRouter models, then Gemini) to narrate the facts; validate."""
-    result = ai_chain.generate_json(
+    facts = load_analysis_facts(analysis_id).trip
+    briefing = ai_chain.generate_json(
         system_instruction=SYSTEM_INSTRUCTION,
         user_text=f"TRIP FACTS:\n{json.dumps(facts, ensure_ascii=False)}",
         response_schema=RESPONSE_SCHEMA,
+        parse=partial(parse_briefing, analysis_id=analysis_id),
     )
-    return parse_briefing(result.payload, analysis_id=analysis_id, model=result.model)
+    cache.set(cache_key, briefing, settings.BRIEFING_CACHE_TTL_SEC)
+    return briefing

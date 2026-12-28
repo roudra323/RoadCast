@@ -55,28 +55,36 @@ class UpstreamRateLimitError(DomainError):
 
 
 class UpstreamServiceError(DomainError):
-    """Raised when Azure Maps or Open-Meteo returns an invalid status or unit contract."""
+    """Raised when TomTom or Open-Meteo returns an invalid status or unit contract."""
 
     status_code = status.HTTP_502_BAD_GATEWAY
     error_code = "upstream_error"
 
 
 class UpstreamTimeoutError(DomainError):
-    """Raised when an outbound HTTP call to Azure Maps or Open-Meteo times out."""
+    """Raised when an outbound HTTP call to TomTom or Open-Meteo times out."""
 
     status_code = status.HTTP_504_GATEWAY_TIMEOUT
     error_code = "upstream_timeout"
 
 
 class AiUnavailableError(DomainError):
-    """Raised when no Gemini model/project can produce a briefing (unconfigured, busy, failed)."""
+    """Raised when no AI provider can answer (unconfigured, busy or invalid answer)."""
 
     status_code = status.HTTP_503_SERVICE_UNAVAILABLE
     error_code = "ai_unavailable"
 
 
+class InvalidAiAnswerError(AiUnavailableError):
+    """Raised when a model answered, but its answer cannot be used; another model may do better."""
+
+    def __init__(self) -> None:
+        """Use one fixed message, so model text never reaches the user."""
+        super().__init__("The AI service returned an answer that could not be used.")
+
+
 class AnalysisExpiredError(DomainError):
-    """Raised when a briefing is requested for an unknown or expired analysis_id."""
+    """Raised when a briefing or answer is requested for an unknown or expired analysis_id."""
 
     status_code = status.HTTP_404_NOT_FOUND
     error_code = "analysis_expired"
@@ -175,6 +183,8 @@ _FIELD_LABELS: Final[dict[str, str]] = {
     "demo_storm_mode": "Demo storm mode",
     "q": "Search text",
     "analysis_id": "Analysis ID",
+    "question": "Question",
+    "text": "Trip description",
     "non_field_errors": "Request",
 }
 

@@ -5,9 +5,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 from enum import IntEnum
-from typing import Literal
+from typing import Final, Literal
 
 type IntervalMiles = Literal[10, 25, 50]
+MAX_CARGO_LOAD_WEIGHT_LB: Final[int] = 150_000
+VALID_INTERVAL_MILES: Final[tuple[IntervalMiles, ...]] = (10, 25, 50)
+
 type HeatmapStatus = Literal["ok", "temporarily_unavailable"]
 type WeatherMetric = Literal["wind", "rain", "snow"]
 
@@ -279,11 +282,3 @@ class WeatherBatchOutcome:
     cache_misses: int
     stale_cells_served: int
     heatmap_quota_skipped: bool
-
-
-@dataclass(frozen=True, slots=True)
-class AiAnswer:
-    """Parsed JSON answer from an AI provider and the model id that produced it."""
-
-    payload: object
-    model: str
