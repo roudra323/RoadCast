@@ -73,7 +73,7 @@ export function MapCanvas(props: MapCanvasProps) {
     mapZoom,
   });
   const { corridorBounds, selectedRoute, truckSnapshot } = data;
-  const interaction = useMapInteraction(selectedRoute, onSelectRoute, focusRequest);
+  const interaction = useMapInteraction(routes, selectedRoute, onSelectRoute, focusRequest);
   const { pinnedCheckpoint, hoveredCheckpoint } = interaction;
   const dockedCheckpoint = isDesktop ? pinnedCheckpoint : null;
   // The popup previews a hovered dot; on phones it also holds the pinned one.
@@ -92,22 +92,13 @@ export function MapCanvas(props: MapCanvasProps) {
     pickedDestination: props.pickedDestination,
   });
 
-  // Hazard focus: fly to the chosen checkpoint.
-  const focusCheckpoint = focusRequest
-    ? routes
-        .find((r) => r.id === focusRequest.routeId)
-        ?.checkpoints.find((cp) => cp.index === focusRequest.index)
-    : undefined;
   const { handleCameraLoad } = useMapCamera({
     mapRef,
     routes,
     corridorBounds,
     fitRequest: props.fitRequest,
     pickedPoints: pins.pickedPoints,
-    focusTarget:
-      focusCheckpoint && focusRequest
-        ? { lon: focusCheckpoint.lon, lat: focusCheckpoint.lat, nonce: focusRequest.nonce }
-        : null,
+    focusTarget: focusRequest,
   });
 
   const handleLoad = () => {

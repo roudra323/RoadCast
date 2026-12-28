@@ -8,13 +8,15 @@ interface CheckpointSelection {
   readonly index: number;
 }
 
-/** Request (from a sidebar hazard chip) to pin a checkpoint popup; `nonce` makes repeats re-fire. */
+/** A hazard chip click: pin this checkpoint and fly to it. Each click is a new object. */
 export interface CheckpointFocusRequest extends CheckpointSelection {
-  readonly nonce: number;
+  readonly lon: number;
+  readonly lat: number;
 }
 
 /** Checkpoint hover and pinned popups, route clicks, and the pointer cursor; a hazard focus request pins its checkpoint. */
 export function useMapInteraction(
+  routes: readonly EvaluatedRoute[],
   selectedRoute: EvaluatedRoute | null,
   onSelectRoute: (routeId: string) => void,
   focusRequest: CheckpointFocusRequest | null,
@@ -22,13 +24,18 @@ export function useMapInteraction(
   const [hoveredCp, setHoveredCp] = useState<CheckpointSelection | null>(null);
   const [pinnedCp, setPinnedCp] = useState<CheckpointSelection | null>(null);
   const [isHoveringFeature, setIsHoveringFeature] = useState(false);
-  const [handledFocusNonce, setHandledFocusNonce] = useState<number | null>(null);
+  const [seenRoutes, setSeenRoutes] = useState(routes);
+  const [seenFocusRequest, setSeenFocusRequest] = useState<CheckpointFocusRequest | null>(null);
 
-  // Adjust state while rendering when a new focus request arrives (React's documented
-  // alternative to mirroring props through useEffect).
-  if (focusRequest && focusRequest.nonce !== handledFocusNonce) {
-    setHandledFocusNonce(focusRequest.nonce);
-    setPinnedCp({ routeId: focusRequest.routeId, index: focusRequest.index });
+  // Adjust state while rendering when these props change (React's documented alternative to
+  // mirroring props through useEffect). Route ids repeat between trips, so new routes drop the pin.
+  if (routes !== seenRoutes) {
+    setSeenRoutes(routes);
+    setPinnedCp(null);
+  }
+  if (focusRequest !== seenFocusRequest) {
+    setSeenFocusRequest(focusRequest);
+    setPinnedCp(focusRequest);
   }
 
   const activePinned = pinnedCp && pinnedCp.routeId === selectedRoute?.id ? pinnedCp : null;

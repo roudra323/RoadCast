@@ -30,12 +30,8 @@ export interface MapCameraInput {
   readonly fitRequest: RouteFitRequest | null;
   /** Places picked in the form before analysis; the camera frames them as they change. */
   readonly pickedPoints: readonly LonLat[];
-  /** Checkpoint to fly to after a hazard chip; `nonce` repeats the same target. */
-  readonly focusTarget: {
-    readonly lon: number;
-    readonly lat: number;
-    readonly nonce: number;
-  } | null;
+  /** Place to fly to after a hazard chip; every new object is a new request. */
+  readonly focusTarget: { readonly lon: number; readonly lat: number } | null;
 }
 
 /** Imperative camera sync for new corridors, route selection and hazard focus. */
@@ -75,23 +71,18 @@ export function useMapCamera(input: MapCameraInput) {
     }
   }, [mapRef, routes, fitRouteId, fitNonce, fitMs, fitPadding]);
 
-  const focusLon = focusTarget?.lon;
-  const focusLat = focusTarget?.lat;
-  const focusNonce = focusTarget?.nonce;
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || focusLon === undefined || focusLat === undefined || focusNonce === undefined) {
-      return;
-    }
+    if (!map || !focusTarget) return;
     map.flyTo({
-      center: [focusLon, focusLat],
+      center: [focusTarget.lon, focusTarget.lat],
       zoom: Math.max(map.getZoom(), FOCUS_MIN_ZOOM),
       // Centres the hazard in the visible map, not under the floating panel. `offset` applies to
       // this move only; `padding` would persist on the map and skew later route fits.
       offset: [isDesktop ? PANEL_OCCUPIED_PX / 2 : 0, 0],
       duration: reduceMotion ? 0 : FLY_DURATION_MS,
     });
-  }, [mapRef, focusLon, focusLat, focusNonce, reduceMotion, isDesktop]);
+  }, [mapRef, focusTarget, reduceMotion, isDesktop]);
 
   // Depend on plain numbers: a fresh points array each render must not re-run the move.
   const [pickA, pickB] = input.pickedPoints;
