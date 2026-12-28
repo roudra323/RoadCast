@@ -20,7 +20,7 @@ const CALLOUT_OFFSET_PX: [number, number] = [0, -30];
 /** One-line weather summary: wind always, rain and snow only when they are falling. */
 function describeWeather(weather: Checkpoint["weather"]): string {
   if (!weather) {
-    return "Forecast beyond horizon";
+    return "No forecast for this time";
   }
   const parts = [`Wind ${weather.wind_mph.toFixed(0)} mph`];
   if (weather.rain_in_hr >= 0.01) parts.push(`Rain ${weather.rain_in_hr.toFixed(2)} in/h`);

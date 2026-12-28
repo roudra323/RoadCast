@@ -103,7 +103,7 @@ export function CheckpointPopup({ checkpoint, isPinned, onClose }: CheckpointPop
             </Box>
           ) : (
             <Typography variant="caption" sx={{ color: "text.secondary" }}>
-              Hourly forecast unavailable beyond the current horizon.
+              No forecast for this time.
             </Typography>
           )}
 

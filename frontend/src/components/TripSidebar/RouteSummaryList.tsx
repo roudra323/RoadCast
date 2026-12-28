@@ -51,7 +51,7 @@ export function RouteSummaryList(props: RouteSummaryListProps) {
   if (routes.length === 0) {
     return (
       <Typography variant="body2" sx={{ color: "text.secondary", px: 0.5 }}>
-        Up to three truck corridors will be ranked here by weather risk along their arrival times.
+        Up to three truck routes will appear here, safest first.
       </Typography>
     );
   }

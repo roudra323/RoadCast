@@ -43,7 +43,7 @@ export function MapLoadingOverlay({ isFetching, hasPreviousResults }: MapLoading
               </Typography>
               {hasPreviousResults ? null : (
                 <Typography variant="caption" sx={{ color: "text.secondary" }}>
-                  Fetching truck corridors and hourly forecasts along each one.
+                  Finding truck routes and the forecast along each one.
                 </Typography>
               )}
             </Box>
