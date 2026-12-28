@@ -4,8 +4,10 @@ Targets are tried best model first on every project, then the next model:
 ``model 1 @ project 1 -> model 1 @ project 2 -> ... -> model 2 @ project 1 -> ...``.
 A target that answers 429/5xx is cooled down (Retry-After, else the default) and skipped by later
 requests without being called. A timeout means the model itself is slow, so that model is cooled
-down on every project; a project whose key is rejected (401/403) is cooled down for every model.
-A 400 means our request is wrong, so it fails fast instead. The whole chain shares one time budget
+down on every project, and so is a model that is gone (404) or gives an unusable answer. A project
+whose key is rejected (401/403, or 400 API_KEY_INVALID) is cooled down for every model.
+Any other 400 means our request is wrong, so it fails fast instead.
+The whole chain shares one time budget
 (GEMINI_TOTAL_BUDGET_SEC) so the caller always gets an answer before the browser gives up.
 Requests ask for low thinking to keep answers fast; a model that rejects that option is asked
 again once without it, and remembered.
@@ -19,21 +21,22 @@ import logging
 import re
 import threading
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Final
 
 import httpx
 from django.conf import settings
 
-from routing.api.exceptions import AiUnavailableError
-from routing.types import AiAnswer
+from routing.api.exceptions import AiUnavailableError, InvalidAiAnswerError
+from routing.services.ai_http import post_within
 
 logger = logging.getLogger(__name__)
 
 GEMINI_BASE_URL: Final[str] = "https://generativelanguage.googleapis.com/v1beta/models"
 RETRYABLE_STATUS: Final[frozenset[int]] = frozenset({429, 500, 502, 503, 504})
 REJECTED_KEY_STATUS: Final[frozenset[int]] = frozenset({401, 403})
+INVALID_KEY_MARKER: Final[str] = "API_KEY_INVALID"
 REJECTED_KEY_COOLDOWN_SEC: Final[float] = 600.0
 MAX_COOLDOWN_SEC: Final[float] = 3600.0
 THINKING_LEVEL: Final[str] = "low"
@@ -95,7 +98,7 @@ def _cool_project(project_index: int, wait_sec: float) -> None:
 
 
 def _cool_model(model: str, wait_sec: float) -> None:
-    """Skip one model on every project for wait_sec seconds (it is slow, not over quota)."""
+    """Skip one model on every project for wait_sec seconds (slow, gone or unusable answers)."""
     with _COOLDOWN_LOCK:
         _MODEL_COOLDOWN_UNTIL[model] = time.monotonic() + wait_sec
 
@@ -151,32 +154,23 @@ def _build_request_body(
     }
 
 
-def extract_json_answer(body: object) -> object:
-    """Pull the JSON answer out of a generateContent response, failing closed on anything odd."""
-    if not isinstance(body, dict):
-        msg = "The AI service returned an unexpected response."
-        raise AiUnavailableError(msg)
-    candidates = body.get("candidates")
-    first = candidates[0] if isinstance(candidates, list) and candidates else None
-    if not isinstance(first, dict) or first.get("finishReason") != "STOP":
-        msg = "The AI service did not finish its answer."
-        raise AiUnavailableError(msg)
-    parts = first.get("content", {}).get("parts", [])
-    text = "".join(
-        part["text"]
-        for part in parts
-        if isinstance(part, dict) and isinstance(part.get("text"), str) and not part.get("thought")
-    )
+def extract_json_answer(response: httpx.Response) -> object:
+    """Return the parsed JSON answer, or raise when the reply is cut off, blocked or not JSON."""
     try:
-        return json.loads(text)
-    except ValueError:
-        msg = "The AI service returned an answer in the wrong format."
-        raise AiUnavailableError(msg) from None
+        candidate = response.json()["candidates"][0]
+        if candidate["finishReason"] != "STOP":
+            raise InvalidAiAnswerError
+        parts = candidate["content"]["parts"]
+        return json.loads(
+            "".join(part.get("text", "") for part in parts if not part.get("thought"))
+        )
+    except (ValueError, LookupError, TypeError, AttributeError):
+        raise InvalidAiAnswerError from None
 
 
 @dataclass(frozen=True, slots=True)
 class _Request:
-    """Everything one fallback chain needs, built once per briefing."""
+    """Everything one fallback chain needs, built once per request."""
 
     api_keys: tuple[str, ...]
     bodies: Mapping[bool, object]  # keyed by low_thinking
@@ -190,13 +184,21 @@ def _post(
 ) -> httpx.Response:
     """Send one generateContent request (key in a header, never the URL) within the budget."""
     remaining_sec = request.deadline_mono - time.monotonic()
-    read_sec = max(0.1, min(request.attempt_timeout_sec, remaining_sec))
-    return client.post(
+    attempt_sec = max(0.1, min(request.attempt_timeout_sec, remaining_sec))
+    return post_within(
+        client,
         f"{GEMINI_BASE_URL}/{target.model}:generateContent",
         headers={"x-goog-api-key": request.api_keys[target.project_index - 1]},
-        json=request.bodies[low_thinking],
-        timeout=httpx.Timeout(read_sec, connect=min(5.0, read_sec)),
+        body=request.bodies[low_thinking],
+        max_sec=attempt_sec,
     )
+
+
+def _is_key_rejected(response: httpx.Response) -> bool:
+    """Return True when Google refused the key; an invalid key comes back as 400, not 401."""
+    if response.status_code == 400:
+        return INVALID_KEY_MARKER in response.text
+    return response.status_code in REJECTED_KEY_STATUS
 
 
 def _send(client: httpx.Client, target: GeminiTarget, request: _Request) -> httpx.Response:
@@ -204,20 +206,30 @@ def _send(client: httpx.Client, target: GeminiTarget, request: _Request) -> http
     if not _uses_thinking_config(target.model):
         return _post(client, target, request, low_thinking=False)
     response = _post(client, target, request, low_thinking=True)
-    if response.status_code != 400:
+    if response.status_code != 400 or _is_key_rejected(response):
         return response
-    logger.warning("Gemini %s rejected thinkingConfig; retrying without it", target.model)
-    _drop_thinking_config(target.model)
-    return _post(client, target, request, low_thinking=False)
+    logger.warning("Gemini %s answered 400; retrying without thinkingConfig", target.model)
+    retried = _post(client, target, request, low_thinking=False)
+    if retried.status_code != 400:
+        _drop_thinking_config(target.model)
+    return retried
 
 
-def _handle_response(
-    target: GeminiTarget, response: httpx.Response, request: _Request
-) -> AiAnswer | None:
+def _handle_response[T](
+    target: GeminiTarget,
+    response: httpx.Response,
+    request: _Request,
+    parse: Callable[[object, str], T],
+) -> T | None:
     """Return the answer, or cool the right scope down and return None to try the next target."""
     status = response.status_code
     if status == 200:
-        return AiAnswer(payload=extract_json_answer(response.json()), model=target.model)
+        try:
+            return parse(extract_json_answer(response), target.model)
+        except InvalidAiAnswerError:
+            logger.warning("Gemini %s returned an unusable answer", target.model)
+            _cool_model(target.model, request.default_cooldown_sec)
+            return None
     if status in RETRYABLE_STATUS:
         wait_sec = parse_retry_delay_sec(response, request.default_cooldown_sec)
         logger.warning(
@@ -229,7 +241,11 @@ def _handle_response(
         )
         _cool_target(target, wait_sec)
         return None
-    if status in REJECTED_KEY_STATUS:
+    if status == 404:
+        logger.warning("Gemini %s was not found; skipping that model", target.model)
+        _cool_model(target.model, request.default_cooldown_sec)
+        return None
+    if _is_key_rejected(response):
         logger.warning(
             "Gemini key for project #%d was rejected (%d); skipping project",
             target.project_index,
@@ -238,14 +254,16 @@ def _handle_response(
         _cool_project(target.project_index, REJECTED_KEY_COOLDOWN_SEC)
         return None
     logger.error("Gemini %s rejected the request with %d", target.model, status)
-    msg = "The AI service rejected the briefing request."
+    msg = "The AI service rejected the request."
     raise AiUnavailableError(msg)
 
 
-def _try_target(client: httpx.Client, target: GeminiTarget, request: _Request) -> AiAnswer | None:
+def _call_target(
+    client: httpx.Client, target: GeminiTarget, request: _Request
+) -> httpx.Response | None:
     """Call one target; network failures cool it (timeouts cool the model everywhere)."""
     try:
-        response = _send(client, target, request)
+        return _send(client, target, request)
     except httpx.TimeoutException:
         logger.warning(
             "Gemini %s on project #%d timed out; skipping that model for %.0fs",
@@ -264,7 +282,6 @@ def _try_target(client: httpx.Client, target: GeminiTarget, request: _Request) -
         )
         _cool_target(target, request.default_cooldown_sec)
         return None
-    return _handle_response(target, response, request)
 
 
 def _build_request(
@@ -286,7 +303,7 @@ def _build_request(
             )
             for flag in (True, False)
         },
-        attempt_timeout_sec=float(getattr(settings, "GEMINI_TIMEOUT_SEC", 20.0)),
+        attempt_timeout_sec=float(settings.GEMINI_ATTEMPT_TIMEOUT_SEC),
         deadline_mono=deadline_mono,
         default_cooldown_sec=float(getattr(settings, "GEMINI_COOLDOWN_SEC", 60)),
     )
@@ -324,20 +341,21 @@ def is_configured() -> bool:
     )
 
 
-def generate_json(
+def generate_json[T](
     *,
     system_instruction: str,
     user_text: str,
     response_schema: Mapping[str, object],
+    parse: Callable[[object, str], T],
     deadline_mono: float | None = None,
-) -> AiAnswer:
-    """Return the first JSON answer from the fallback chain, or raise AiUnavailableError.
+) -> T:
+    """Return the first usable answer from the fallback chain, or raise AiUnavailableError.
 
     response_schema is standard JSON Schema; deadline_mono lets a caller share one time budget
     across providers (default: now + GEMINI_TOTAL_BUDGET_SEC).
     """
     if not is_configured():
-        msg = "AI briefings are not configured on this server."
+        msg = "AI features are not configured on this server."
         raise AiUnavailableError(msg)
 
     api_keys: list[str] = list(settings.GEMINI_API_KEYS)
@@ -352,8 +370,11 @@ def generate_json(
                 break
             if _is_cooling(target, time.monotonic()):
                 continue
-            result = _try_target(client, target, request)
-            if result is not None:
-                return result
+            response = _call_target(client, target, request)
+            if response is None:
+                continue
+            answer = _handle_response(target, response, request, parse)
+            if answer is not None:
+                return answer
     msg = "All AI models are busy right now. Try again in a minute."
     raise AiUnavailableError(msg)

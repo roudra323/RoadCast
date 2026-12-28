@@ -56,7 +56,13 @@ export function CorridorMapLayers({
     <>
       {showWeather && heatmapGeoJson ? (
         <Source id="corridor-weather" type="geojson" data={heatmapGeoJson}>
-          <Layer id="corridor-weather-cells" type="circle" paint={heatmapPaint} />
+          {/* Mounted after the routes, so without beforeId it would be painted over them. */}
+          <Layer
+            id="corridor-weather-cells"
+            type="circle"
+            paint={heatmapPaint}
+            beforeId={ROUTE_HIT_LAYER_ID}
+          />
         </Source>
       ) : null}
 

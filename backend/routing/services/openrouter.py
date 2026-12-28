@@ -5,9 +5,9 @@ OPENROUTER_MODELS can never create a charge. Each answer must match a strict JSO
 endpoint that cannot honour that is skipped by OpenRouter (``require_parameters``).
 
 Failure scopes: the account's daily free quota (429 ``free-models-per-day``), missing credit (402)
-or a rejected key (401/403) pause all of OpenRouter; anything else (a busy model, 404, a 400 this
-model cannot handle, a timeout, an unusable answer) pauses just that model. The key travels only
-in the Authorization header and is never logged.
+or a rejected key (401) pause all of OpenRouter; anything else (a busy model, 403 for flagged text,
+404, a 400 this model cannot handle, a timeout, an unusable answer) pauses just that model.
+The key travels only in the Authorization header and is never logged.
 """
 
 from __future__ import annotations
@@ -16,14 +16,14 @@ import json
 import logging
 import threading
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Final
 
 import httpx
 from django.conf import settings
 
-from routing.api.exceptions import AiUnavailableError
-from routing.types import AiAnswer
+from routing.api.exceptions import AiUnavailableError, InvalidAiAnswerError
+from routing.services.ai_http import post_within
 
 logger = logging.getLogger(__name__)
 
@@ -31,7 +31,7 @@ OPENROUTER_CHAT_URL: Final[str] = "https://openrouter.ai/api/v1/chat/completions
 FREE_ROUTER_MODEL: Final[str] = "openrouter/free"
 FREE_SUFFIX: Final[str] = ":free"
 DAILY_LIMIT_MARKER: Final[str] = "free-models-per-day"
-ACCOUNT_STATUS: Final[frozenset[int]] = frozenset({401, 402, 403})
+ACCOUNT_STATUS: Final[frozenset[int]] = frozenset({401, 402})
 ACCOUNT_COOLDOWN_SEC: Final[float] = 600.0
 MAX_COOLDOWN_SEC: Final[float] = 3600.0
 MIN_ATTEMPT_SEC: Final[float] = 2.0
@@ -115,7 +115,7 @@ def build_request_body(
         "temperature": 0.2,
         "response_format": {
             "type": "json_schema",
-            "json_schema": {"name": "trip_briefing", "strict": True, "schema": response_schema},
+            "json_schema": {"name": "roadcast_answer", "strict": True, "schema": response_schema},
         },
         "reasoning": {"effort": "low", "exclude": True},
         "provider": {"require_parameters": True},
@@ -131,32 +131,32 @@ def _strip_code_fence(text: str) -> str:
     return stripped
 
 
-def extract_json_answer(body: object) -> object | None:
-    """Return the parsed JSON answer, or None when the reply is cut off, empty or not JSON."""
-    choices = body.get("choices") if isinstance(body, dict) else None
-    first = choices[0] if isinstance(choices, list) and choices else None
-    if not isinstance(first, dict) or first.get("finish_reason") != "stop":
-        return None
-    message = first.get("message")
-    content = message.get("content") if isinstance(message, dict) else None
-    if not isinstance(content, str):
-        return None
+def extract_json_answer(response: httpx.Response) -> object:
+    """Return the parsed JSON answer, or raise when the reply is cut off, empty or not JSON."""
     try:
-        parsed: object = json.loads(_strip_code_fence(content))
-    except ValueError:
-        return None
-    return parsed
+        choice = response.json()["choices"][0]
+        if choice["finish_reason"] != "stop":
+            raise InvalidAiAnswerError
+        return json.loads(_strip_code_fence(choice["message"]["content"]))
+    except (ValueError, LookupError, TypeError, AttributeError):
+        raise InvalidAiAnswerError from None
 
 
-def _handle_response(model: str, response: httpx.Response, cooldown_sec: float) -> object | None:
-    """Return the parsed answer, or pause the right scope and return None."""
+def _handle_response[T](
+    model: str,
+    response: httpx.Response,
+    cooldown_sec: float,
+    parse: Callable[[object, str], T],
+) -> T | None:
+    """Return the caller's parsed answer, or pause the right scope and return None."""
     status = response.status_code
     if status == 200:
-        payload = extract_json_answer(response.json())
-        if payload is None:
+        try:
+            return parse(extract_json_answer(response), model)
+        except InvalidAiAnswerError:
             logger.warning("OpenRouter %s returned an unusable answer", model)
             _cool(model, cooldown_sec)
-        return payload
+            return None
     detail = _error_text(response)
     if status == 429 and DAILY_LIMIT_MARKER in detail:
         wait_sec = daily_reset_wait_sec(response, cooldown_sec)
@@ -171,36 +171,38 @@ def _handle_response(model: str, response: httpx.Response, cooldown_sec: float) 
     return None
 
 
-def _try_model(
+def _post(
     client: httpx.Client, model: str, body: object, deadline_mono: float, cooldown_sec: float
-) -> object | None:
-    """Call one free model within the remaining budget."""
-    read_sec = max(0.1, min(float(settings.GEMINI_TIMEOUT_SEC), deadline_mono - time.monotonic()))
+) -> httpx.Response | None:
+    """Call one free model within the remaining budget; pause it on a network failure."""
+    remaining_sec = deadline_mono - time.monotonic()
+    attempt_sec = max(0.1, min(float(settings.GEMINI_TIMEOUT_SEC), remaining_sec))
     try:
-        response = client.post(
+        return post_within(
+            client,
             OPENROUTER_CHAT_URL,
             headers={
                 "Authorization": f"Bearer {settings.OPENROUTER_API_KEY}",
                 "X-Title": "RoadCast",
             },
-            json=body,
-            timeout=httpx.Timeout(read_sec, connect=min(5.0, read_sec)),
+            body=body,
+            max_sec=attempt_sec,
         )
     except httpx.HTTPError as exc:
         logger.warning("OpenRouter %s failed: %s", model, type(exc).__name__)
         _cool(model, cooldown_sec)
         return None
-    return _handle_response(model, response, cooldown_sec)
 
 
-def generate_json(
+def generate_json[T](
     *,
     system_instruction: str,
     user_text: str,
     response_schema: Mapping[str, object],
+    parse: Callable[[object, str], T],
     deadline_mono: float,
-) -> AiAnswer:
-    """Return the first free model's JSON answer before the deadline, or raise."""
+) -> T:
+    """Return the first free model's usable answer before the deadline, or raise."""
     if not is_configured():
         msg = "OpenRouter is not configured on this server."
         raise AiUnavailableError(msg)
@@ -215,8 +217,11 @@ def generate_json(
             if _is_cooling(model, time.monotonic()):
                 continue
             body = build_request_body(model, system_instruction, user_text, response_schema)
-            payload = _try_model(client, model, body, deadline_mono, cooldown_sec)
-            if payload is not None:
-                return AiAnswer(payload=payload, model=model)
+            response = _post(client, model, body, deadline_mono, cooldown_sec)
+            if response is None:
+                continue
+            answer = _handle_response(model, response, cooldown_sec, parse)
+            if answer is not None:
+                return answer
     msg = "No free OpenRouter model is available right now."
     raise AiUnavailableError(msg)

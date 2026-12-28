@@ -1,3 +1,4 @@
+import { hashKey } from "@tanstack/react-query";
 import { useCallback, useMemo, useState } from "react";
 import type { RouteFitRequest } from "@/components/Map/useMapCamera";
 import type { CheckpointFocusRequest } from "@/components/Map/useMapInteraction";
@@ -42,7 +43,7 @@ export function useTripController(onShowMap: () => void) {
   const playback = usePlayback(buildPlaybackWindow(departHour));
   const { stopAt } = playback;
 
-  const { refetch } = routeQuery;
+  const { refetch, isError, isStale } = routeQuery;
   const retryAnalysis = useCallback(() => {
     void refetch();
   }, [refetch]);
@@ -55,10 +56,13 @@ export function useTripController(onShowMap: () => void) {
       setUserSelectedRouteId(null);
       setFocusRequest(null);
       setSubmittedParams(payload);
+      // An unchanged trip keeps the same query, so a failed or old result needs an explicit rerun.
+      const isSameTrip = hashKey([payload]) === hashKey([submittedParams]);
+      if (isSameTrip && (isError || isStale)) void refetch();
       setIsFormOpen(false);
       onShowMap();
     },
-    [stopAt, onShowMap],
+    [stopAt, onShowMap, submittedParams, isError, isStale, refetch],
   );
 
   /** Route card or map tag: select it and frame the whole route. */
@@ -79,11 +83,12 @@ export function useTripController(onShowMap: () => void) {
       setUserSelectedRouteId(routeId);
       // Exact ETA keeps the truck on the checkpoint; the map shades the nearest forecast hour.
       stopAt(clampHourIndex(hourIndexForUtc(checkpoint.eta_utc, baseUtcIso) ?? 0));
-      setFocusRequest((prev) => ({
+      setFocusRequest({
         routeId,
         index: checkpoint.index,
-        nonce: (prev?.nonce ?? 0) + 1,
-      }));
+        lon: checkpoint.lon,
+        lat: checkpoint.lat,
+      });
       onShowMap();
     },
     [routes, baseUtcIso, stopAt, onShowMap],
@@ -103,7 +108,7 @@ export function useTripController(onShowMap: () => void) {
     fitRequest,
     error,
     // Reopen the form after a failed analysis so the user can correct the trip right away.
-    isFormOpen: isFormOpen || routeQuery.isError,
+    isFormOpen: isFormOpen || isError,
     setIsFormOpen,
     submitTrip,
     selectRoute,

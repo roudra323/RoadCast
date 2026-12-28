@@ -1,4 +1,4 @@
-"""TomTom Search v2 (geocoding) and Routing v1 adapters with server-side caching."""
+"""TomTom place search with server-side caching."""
 
 from __future__ import annotations
 

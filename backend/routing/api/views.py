@@ -15,9 +15,17 @@ from routing.api.serializers import (
     AnalyzeRouteRequestSerializer,
     BriefingRequestSerializer,
     GeocodeQuerySerializer,
+    TripParseRequestSerializer,
+    TripQuestionRequestSerializer,
 )
-from routing.api.throttles import SCOPE_ANALYZE, SCOPE_BRIEFING, SCOPE_GEOCODE
-from routing.services import briefing, orchestrator
+from routing.api.throttles import (
+    SCOPE_ANALYZE,
+    SCOPE_ASK,
+    SCOPE_BRIEFING,
+    SCOPE_GEOCODE,
+    SCOPE_TRIP_PARSE,
+)
+from routing.services import briefing, orchestrator, trip_parser, trip_questions
 
 
 class HealthView(APIView):
@@ -85,3 +93,32 @@ class BriefingView(APIView):
             },
             status=status.HTTP_200_OK,
         )
+
+
+class TripQuestionView(APIView):
+    """Answer one question about a recent analysis from its stored facts only."""
+
+    throttle_scope = SCOPE_ASK
+
+    def post(self, request: Request) -> Response:
+        """Validate the question and return the cached or newly generated answer."""
+        serializer = TripQuestionRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        answer = trip_questions.answer_question(
+            str(serializer.validated_data["analysis_id"]),
+            str(serializer.validated_data["question"]),
+        )
+        return Response(asdict(answer), status=status.HTTP_200_OK)
+
+
+class TripParseView(APIView):
+    """Turn a typed trip description into form values for the user to check."""
+
+    throttle_scope = SCOPE_TRIP_PARSE
+
+    def post(self, request: Request) -> Response:
+        """Validate the text and return the fields it states; never runs an analysis."""
+        serializer = TripParseRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        draft = trip_parser.parse_trip_text(str(serializer.validated_data["text"]))
+        return Response(asdict(draft), status=status.HTTP_200_OK)

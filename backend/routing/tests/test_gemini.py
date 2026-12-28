@@ -11,7 +11,7 @@ from django.test import override_settings
 
 from routing.api.exceptions import AiUnavailableError
 from routing.services import gemini
-from routing.types import AiAnswer
+from routing.tests.factories import AiAnswer
 
 SCHEMA: dict[str, object] = {"type": "OBJECT"}
 type Handler = Callable[[str, str], httpx.Response]
@@ -82,7 +82,9 @@ def _install(monkeypatch: pytest.MonkeyPatch, handler: Handler) -> list[tuple[st
 
 def _run() -> AiAnswer:
     """Call the client with fixed prompt inputs."""
-    return gemini.generate_json(system_instruction="s", user_text="u", response_schema=SCHEMA)
+    return gemini.generate_json(
+        system_instruction="s", user_text="u", response_schema=SCHEMA, parse=AiAnswer
+    )
 
 
 def test_fallback_order_is_best_model_across_projects_first() -> None:
@@ -206,13 +208,15 @@ def test_retry_delay_parsing(response: httpx.Response, expected_sec: float) -> N
         {"candidates": [{"finishReason": "MAX_TOKENS", "content": {"parts": [{"text": "{}"}]}}]},
         {"candidates": [{"finishReason": "SAFETY"}]},
         {"candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": "not json"}]}}]},
+        {"candidates": [{"finishReason": "STOP", "content": None}]},
+        {"candidates": [{"finishReason": "STOP", "content": {"parts": None}}]},
         ["not", "an", "object"],
     ],
 )
 def test_extract_json_answer_fails_closed(body: object) -> None:
     """Truncated, blocked, empty or non-JSON answers are never passed on."""
     with pytest.raises(AiUnavailableError):
-        gemini.extract_json_answer(body)
+        gemini.extract_json_answer(httpx.Response(200, json=body))
 
 
 @override_settings(GEMINI_API_KEYS=["key-1", "key-2"], GEMINI_MODELS=["model-a", "model-b"])
@@ -252,7 +256,7 @@ def test_low_thinking_is_requested_and_dropped_for_models_that_reject_it(
 @override_settings(
     GEMINI_API_KEYS=["key-1"],
     GEMINI_MODELS=["model-a"],
-    GEMINI_TIMEOUT_SEC=20.0,
+    GEMINI_ATTEMPT_TIMEOUT_SEC=20.0,
     GEMINI_TOTAL_BUDGET_SEC=10.0,
 )
 def test_each_attempt_only_gets_the_time_left_in_the_budget(
@@ -275,3 +279,56 @@ def test_exhausted_budget_stops_without_calling(monkeypatch: pytest.MonkeyPatch)
     with pytest.raises(AiUnavailableError):
         _run()
     assert len(calls) == 0
+
+
+@pytest.mark.parametrize(
+    "first_reply",
+    [
+        httpx.Response(200, text="<html>busy</html>"),
+        httpx.Response(200, json={"candidates": [{"finishReason": "MAX_TOKENS"}]}),
+        httpx.Response(404),
+    ],
+)
+@override_settings(GEMINI_API_KEYS=["key-1", "key-2"], GEMINI_MODELS=["model-a", "model-b"])
+def test_retired_or_garbled_model_moves_to_the_next_model(
+    monkeypatch: pytest.MonkeyPatch, first_reply: httpx.Response
+) -> None:
+    """One bad model never blocks the others, and is paused on every project."""
+    calls = _install(
+        monkeypatch, lambda model, _k: first_reply if model == "model-a" else _ok({"headline": "b"})
+    )
+    assert _run().model == "model-b"
+    assert _run().model == "model-b"
+    assert calls == [("model-a", "key-1"), ("model-b", "key-1"), ("model-b", "key-1")]
+
+
+@override_settings(GEMINI_API_KEYS=["bad-key", "key-2"], GEMINI_MODELS=["model-a"])
+def test_invalid_key_reported_as_400_only_pauses_that_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Google answers 400 API_KEY_INVALID; the good key still works, with low thinking kept."""
+    invalid = httpx.Response(400, json={"error": {"details": [{"reason": "API_KEY_INVALID"}]}})
+    calls = _install_with_body(
+        monkeypatch, lambda _m, key, _b: invalid if key == "bad-key" else _ok({"headline": "ok"})
+    )
+    _run()
+    _run()
+    assert [key for _m, key, _b, _t in calls] == ["bad-key", "key-2", "key-2"]
+    assert all(_thinking(body) for _m, _k, body, _t in calls)
+
+
+@override_settings(
+    GEMINI_API_KEYS=["key-1"],
+    GEMINI_MODELS=["model-a", "model-b"],
+    GEMINI_TIMEOUT_SEC=12.0,
+    GEMINI_ATTEMPT_TIMEOUT_SEC=5.0,
+)
+def test_gemini_uses_its_own_shorter_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every Gemini attempt gets the Gemini limit, not the longer OpenRouter one."""
+
+    def _handler(model: str, _key: str, _body: dict[str, object]) -> httpx.Response:
+        if model == "model-a":
+            raise httpx.ReadTimeout("timed out")
+        return _ok({"headline": "b"})
+
+    calls = _install_with_body(monkeypatch, _handler)
+    assert _run().model == "model-b"
+    assert [timeout for _m, _k, _b, timeout in calls] == [pytest.approx(5.0), pytest.approx(5.0)]

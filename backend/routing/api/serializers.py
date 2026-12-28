@@ -8,11 +8,18 @@ from rest_framework import serializers
 
 from routing.api.exceptions import SameLocationError
 from routing.services.geospatial import haversine_miles
-from routing.types import AnalyzeTripCommand, IntervalMiles, LatLon, LocationInput
+from routing.types import (
+    MAX_CARGO_LOAD_WEIGHT_LB,
+    VALID_INTERVAL_MILES,
+    AnalyzeTripCommand,
+    IntervalMiles,
+    LatLon,
+    LocationInput,
+)
 
-MAX_CARGO_LOAD_WEIGHT_LB: int = 150_000
-VALID_INTERVAL_MILES: tuple[IntervalMiles, ...] = (10, 25, 50)
 MIN_TRIP_DISTANCE_MILES: float = 1.0
+MIN_AI_TEXT_CHARS: int = 3
+MAX_AI_TEXT_CHARS: int = 300
 
 
 class GeocodeQuerySerializer(serializers.Serializer[dict[str, object]]):
@@ -42,6 +49,23 @@ class BriefingRequestSerializer(serializers.Serializer[dict[str, object]]):
     """Validate POST /api/routes/briefing: only an analysis_id, never free text."""
 
     analysis_id = serializers.UUIDField()
+
+
+class TripQuestionRequestSerializer(serializers.Serializer[dict[str, object]]):
+    """Validate POST /api/routes/ask: one short question about a recent analysis."""
+
+    analysis_id = serializers.UUIDField()
+    question = serializers.CharField(
+        min_length=MIN_AI_TEXT_CHARS, max_length=MAX_AI_TEXT_CHARS, trim_whitespace=True
+    )
+
+
+class TripParseRequestSerializer(serializers.Serializer[dict[str, object]]):
+    """Validate POST /api/trips/parse: one short trip description."""
+
+    text = serializers.CharField(
+        min_length=MIN_AI_TEXT_CHARS, max_length=MAX_AI_TEXT_CHARS, trim_whitespace=True
+    )
 
 
 class AnalyzeRouteRequestSerializer(serializers.Serializer[dict[str, object]]):

@@ -272,7 +272,7 @@ def build_recommendation_reason(ranked_routes: Sequence[EvaluatedRoute]) -> str:
     if not ranked_routes:
         return "No viable truck routes found."
     if len(ranked_routes) == 1:
-        return "Only viable truck corridor returned for this trip."
+        return "This is the only truck route found."
 
     best = ranked_routes[0]
     runner_up = ranked_routes[1]

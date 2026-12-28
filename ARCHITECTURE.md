@@ -68,10 +68,10 @@ RoadCast/
 │   ├── routing/
 │   │   ├── types.py                 # Immutable frozen/slotted domain dataclasses & RiskTier enum
 │   │   ├── api/
-│   │   │   ├── urls.py              # /api/health, /api/geocode, /api/routes/analyze
+│   │   │   ├── urls.py              # /api/health, /api/geocode, /api/routes/*, /api/trips/parse
 │   │   │   ├── views.py             # Thin DRF APIViews: GeocodeView, AnalyzeRouteView, HealthView
 │   │   │   ├── serializers.py       # Strict DRF request/response serializers
-│   │   │   ├── throttles.py         # Scoped rate-limit constants (analyze: 10/min, geocode: 60/min, briefing: 10/min)
+│   │   │   ├── throttles.py         # Scoped rate-limit constants (analyze: 10/min, geocode: 60/min, briefing, ask, trip_parse: 10/min)
 │   │   │   └── exceptions.py        # Consistent JSON error envelope + specific error codes (§6)
 │   │   ├── services/
 │   │   │   ├── tomtom.py            # TomTom Search v2 + Routing v1 (truck mode) + route cache & fallback
@@ -80,6 +80,12 @@ RoadCast/
 │   │   │   ├── weather.py           # 0.1-deg cell cache, unit check, stale fallback, quota guard
 │   │   │   ├── risk_engine.py       # Thresholds, load overrides, ranking, explainer & heatmap risk
 │   │   │   ├── heatmap.py           # Aligned 0.1-deg corridor grid generator + floored 49h slicer
+│   │   │   ├── ai_http.py           # POST with a hard whole-request limit for the AI providers
+│   │   │   ├── trip_question_facts.py # Weather peaks + checkpoint table behind trip answers
+│   │   │   ├── analysis_facts.py    # Stores each analysis's facts for the briefing and trip answers
+│   │   │   ├── trip_questions.py    # One grounded AI answer per question about an analysis
+│   │   │   ├── trip_departure.py    # Typed day/time -> origin wall clock (pure)
+│   │   │   ├── trip_parser.py       # Typed trip -> form values (AI extraction, place search, units)
 │   │   │   └── orchestrator.py      # Coordinates analyze_trip(), storm overlay isolation & ?debug=1
 │   │   └── tests/
 │   │       ├── test_risk_engine.py  # Boundaries, load precedence, coverage avg_risk, tie-breakers
@@ -99,7 +105,7 @@ RoadCast/
 * **Gunicorn Single-Process Threading (`Dockerfile`):** Run `gunicorn config.wsgi:application --workers 1 --worker-class gthread --threads 4 --timeout 60` paired with Azure Container Apps **`maxReplicas: 1`**. This keeps I/O-bound TomTom and Open-Meteo requests concurrent across 4 threads on a `0.25 vCPU` / `0.5 GiB` container while keeping `LocMemCache` and the `threading.Lock`-protected quota counter coherent inside a single process.
 * **Parallel Weather Batches:** Use `concurrent.futures.ThreadPoolExecutor(max_workers=4)` inside `weather.py` to dispatch chunked Open-Meteo HTTP calls concurrently.
 * **Response Compression:** Enable `django.middleware.gzip.GZipMiddleware` near the top of `MIDDLEWARE` to compress simplified route GeoJSON and 49-hour heatmap payloads before transmission.
-* **Public Endpoint Rate Limiting:** Configure DRF `ScopedRateThrottle` (`"analyze": "10/min"`, `"geocode": "60/min"`, `"briefing": "10/min"`) to protect both TomTom and Open-Meteo quotas on the public hosted URL while leaving normal autocomplete typing unaffected.
+* **Public Endpoint Rate Limiting:** Configure DRF `ScopedRateThrottle` (`"analyze": "10/min"`, `"geocode": "60/min"`, `"briefing": "10/min"`, `"ask": "10/min"`, `"trip_parse": "10/min"`) to protect TomTom, Open-Meteo and AI quotas on the public hosted URL while leaving normal autocomplete typing unaffected.
 * **Environment-Switched Cache (`MAX_ENTRIES` Fix):** Django's default `MAX_ENTRIES` is only `300`, which would evict cached weather cells by the second search. Raise `MAX_ENTRIES` to `20000` (each cell is roughly ~10 KB, so even 5,000 cached cells stay around ~50 MB):
 
 ```python
@@ -417,11 +423,61 @@ Optional AI trip briefing for an analysis that was just shown. The request body 
 * **Narration only.** The model receives the cached fact sheet, never the request, and is told the ranking and risk levels are final. All scoring stays in `risk_engine.py`; times are pre-formatted in each place's IANA zone so the model does no time math.
 * **One call per analysis.** The validated briefing is cached under the same `analysis_id`, so repeats and refreshes do not call an AI provider again.
 * **Provider order** (`ai_chain.py`): free OpenRouter models first, then Gemini. A provider with no key is skipped; with neither, the feature is off.
-* **OpenRouter, free models only** (`openrouter.py`). `OPENROUTER_MODELS` are tried in order; only ids ending in `:free` and the `openrouter/free` router are ever called, so a typo cannot create a charge. Requests use a strict `json_schema` response format, low reasoning effort, and `provider.require_parameters` so only endpoints that honour the schema are used. The daily free limit (`429 free-models-per-day`, paused until `X-RateLimit-Reset`), `402` (no credit) and `401`/`403` pause all of OpenRouter; any other failure (busy model, `404`, an unsupported `400`, timeout, unusable answer) pauses only that model. The key is sent only as a Bearer header.
-* **Gemini fallback across models and projects** (`gemini.py`). `GEMINI_MODELS` are tried best-first on every key in `GEMINI_API_KEYS` (one key per Google Cloud project), then the next model. `429`/`5xx` put that (project, model) pair on cooldown (`Retry-After` or Google `RetryInfo`, else `GEMINI_COOLDOWN_SEC`); a timeout means the model is slow, so it is skipped on every project; `401`/`403` skips the whole project for 10 minutes; `400` fails fast. Cooldowns live in process memory behind a lock.
-* **Time budget.** Both providers share `GEMINI_TOTAL_BUDGET_SEC` (25 s, under the frontend's 30 s request timeout); each attempt gets at most `GEMINI_TIMEOUT_SEC` or the time left, whichever is shorter. Requests ask for low thinking (`thinkingLevel: "low"`) so answers come back in seconds; a model that rejects that option is retried once without it and remembered.
+* **OpenRouter, free models only** (`openrouter.py`). `OPENROUTER_MODELS` are tried in order; only ids ending in `:free` and the `openrouter/free` router are ever called, so a typo cannot create a charge. Requests use a strict `json_schema` response format, low reasoning effort, and `provider.require_parameters` so only endpoints that honour the schema are used. The daily free limit (`429 free-models-per-day`, paused until `X-RateLimit-Reset`), `402` (no credit) and `401` pause all of OpenRouter; any other failure (busy model, `403` for flagged text, `404`, an unsupported `400`, timeout, unusable answer) pauses only that model. The key is sent only as a Bearer header.
+* **Gemini fallback across models and projects** (`gemini.py`). `GEMINI_MODELS` are tried best-first on every key in `GEMINI_API_KEYS` (one key per Google Cloud project), then the next model. `429`/`5xx` put that (project, model) pair on cooldown (`Retry-After` or Google `RetryInfo`, else `GEMINI_COOLDOWN_SEC`); a timeout means the model is slow, so it is skipped on every project; `404` or an unusable answer also skips the model on every project; `401`/`403` and `400 API_KEY_INVALID` skip the whole project for 10 minutes; any other `400` fails fast. Cooldowns live in process memory behind a lock.
+* **Time budget.** Both providers share `GEMINI_TOTAL_BUDGET_SEC` (25 s, under the frontend's 30 s request timeout); each OpenRouter attempt gets at most `GEMINI_TIMEOUT_SEC` and each Gemini attempt at most `GEMINI_ATTEMPT_TIMEOUT_SEC` (5 s), or the time left if that is shorter. That limit covers the whole request (`ai_http.py`), so a provider that keeps the connection alive with partial data cannot run past it. Requests ask for low thinking (`thinkingLevel: "low"`) so answers come back in seconds; a model that rejects that option is retried once without it and remembered.
 * **Fail closed.** Structured JSON output (`responseSchema`), temperature `0.2`, and server-side validation of every field and length. Truncated, blocked or malformed answers become `ai_unavailable`, and the frontend hides the card instead of showing an error.
 * **Secrets.** Keys travel only in headers (`Authorization` for OpenRouter, `x-goog-api-key` for Gemini) and are never logged (logs say "project #N"). With no keys configured the feature is off.
+
+### `POST /api/routes/ask` *(throttled at `10/min`)*
+
+Answers one question about a recent analysis. There is no chat history.
+
+```json
+{ "analysis_id": "7f3c9a2e-0b1d-4c55-9a7e-2f1e6d3c8b90", "question": "Where is the wind worst?" }
+```
+
+```json
+{
+  "analysis_id": "7f3c9a2e-0b1d-4c55-9a7e-2f1e6d3c8b90",
+  "covered": true,
+  "answer": "The strongest wind is 38.4 mph on Route A near mile 300 ...",
+  "model": "<model-id>"
+}
+```
+
+* **Input.** `question` is 3–300 characters. It is sent to the model as quoted data with an instruction to ignore commands inside it, and it is never logged.
+* **Facts.** The model sees the briefing facts plus, per route, the peak wind, gusts, rain and snow and a checkpoint table. Python computes the peaks from every checkpoint. The table holds at most 40 rows per route; on longer trips each row is the worst of its neighbours. The facts are cached beside the briefing facts for `BRIEFING_CACHE_TTL_SEC`.
+* **Not covered.** When the facts cannot answer the question, `covered` is `false` and `answer` is a fixed sentence from the backend; any model text is dropped.
+* **Caching.** Answers are cached per analysis and question, ignoring case and extra spaces.
+
+### `POST /api/trips/parse` *(throttled at `10/min`)*
+
+Turns a typed trip (`text`, 3–300 characters) into form values. It never runs an analysis: the user reviews the form and submits it.
+
+```json
+{ "text": "42,000 lb from Denver to Salt Lake City, tomorrow 6am" }
+```
+
+```json
+{
+  "origin": { "label": "Denver, CO, United States", "lat": 39.738453, "lon": -104.984853, "timezone": "America/Denver" },
+  "destination": { "label": "Salt Lake City, UT, United States", "lat": 40.758478, "lon": -111.888142, "timezone": "America/Denver" },
+  "departure_local": "2026-12-28T06:00",
+  "load_weight_lb": 42000,
+  "interval_miles": null,
+  "apply_hos_breaks": null,
+  "notes": [],
+  "model": "<model-id>"
+}
+```
+
+* **The AI only extracts words.** Coordinates come from the normal place search, and Python converts units and dates. `null` means not stated or not usable, and `notes` tells the user why.
+* **Places.** The best-ranked origin and destination less than 3,500 straight-line miles apart are chosen, so a namesake on another continent is skipped. A match whose name differs from the typed text is reported in `notes`.
+* **Departure.** "Tomorrow" and weekdays are resolved on the origin's clock (`trip_departure.py`), then checked by the same DST and 7-day rules as an analysis. "Now" and "in 3 hours" round up to five minutes. A vague time such as "morning" is left blank.
+* **Caching.** Only the extracted words are cached, so "tomorrow" is resolved again on every request.
+
+Both endpoints use the provider order, time budget, fail-closed validation and secret handling described above, and share the briefing's free daily AI limits.
 
 ### `GET /api/health`
 
@@ -442,8 +498,8 @@ Every failure returns the same JSON envelope, `{"error": {"code": str, "message"
 | 502 | `no_route_found` | TomTom cannot build a truck-legal route between the points. |
 | 502 / 504 | `routing_unavailable`, `geocode_unavailable`, `weather_unavailable` | The named provider failed (502) or timed out (504). |
 | 502 | `provider_not_configured` | The server has no TomTom key configured. |
-| 404 | `analysis_expired` | Briefing requested for an unknown `analysis_id` or one older than 30 minutes. |
-| 503 | `ai_unavailable` | AI briefing is not configured, every model/project is busy, or the answer failed validation. |
+| 404 | `analysis_expired` | Briefing or answer requested for an unknown `analysis_id` or one older than 30 minutes. |
+| 503 | `ai_unavailable` | AI is not configured, every model/project is busy, or the answer failed validation. |
 | 500 | `internal_error` | Unexpected server bug; logged server-side, generic message to the client. |
 
 ---
@@ -475,6 +531,8 @@ frontend/
     │   │   ├── geocode.schema.ts    # Zod schemas & inferred TS types for geocode results
     │   │   ├── geocode.api.ts       # Axios GET /api/geocode + Zod .parse() + AbortSignal
     │   │   └── geocode.hook.ts      # useGeocodeQuery (debounced, enabled >= 3 chars, 10m staleTime)
+    │   ├── ask/                     # POST /api/routes/ask (schema, api, hook)
+    │   ├── tripParse/               # POST /api/trips/parse (schema, api, hook)
     │   └── routes/
     │       ├── routes.schema.ts     # Zod schemas for TripForm, AnalyzeRequest & AnalyzeResponse
     │       ├── routes.api.ts        # Axios POST /api/routes/analyze + Zod .parse() + AbortSignal
@@ -482,6 +540,8 @@ frontend/
     ├── components/
     │   ├── TripSidebar/
     │   │   ├── TripForm.tsx         # React Hook Form + zodResolver + MUI inputs/Autocomplete/HOS
+    │   │   ├── TripTextFill.tsx     # "Describe your trip" box that fills TripForm for review
+    │   │   ├── TripQuestionCard.tsx # "Ask about this trip" box with one answer at a time
     │   │   ├── AdvisoryBanner.tsx   # MUI Alert for delay_recommended / route_notice / demo banner
     │   │   ├── RouteSummaryList.tsx # Ranked MUI Cards + "Why Route #1 Won" callout + Skeletons
     │   │   └── RiskLegend.tsx       # Compact semantic color legend for risk tiers

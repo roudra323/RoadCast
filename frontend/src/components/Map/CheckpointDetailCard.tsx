@@ -74,7 +74,7 @@ export function CheckpointDetailCard({ checkpoint, heatmap, onClose }: Checkpoin
           </Box>
         ) : (
           <Typography variant="caption" sx={{ color: "text.secondary" }}>
-            Hourly forecast unavailable beyond the current horizon.
+            No forecast for this time.
           </Typography>
         )}
 

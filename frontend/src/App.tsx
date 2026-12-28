@@ -1,10 +1,12 @@
 import MenuRoundedIcon from "@mui/icons-material/MenuRounded";
 import { Box, Drawer, Fab, useMediaQuery, useTheme } from "@mui/material";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { HeatmapTimelineBar } from "@/components/Heatmap/HeatmapTimelineBar";
 import { MapCanvas } from "@/components/Map/MapCanvas";
 import { MapLoadingOverlay } from "@/components/Map/MapLoadingOverlay";
 import { MobileRouteSummary } from "@/components/TripSidebar/MobileRouteSummary";
+import { createPanelHost, PanelSlot } from "@/components/PersistentPanel";
 import { TripSidebarPanel } from "@/components/TripSidebar/TripSidebarPanel";
 import { useTripController } from "@/hooks/useTripController";
 import { PANEL_INSET_PX, PANEL_OCCUPIED_PX } from "@/theme/layout";
@@ -24,6 +26,7 @@ export function App() {
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down("md"));
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [panelHost] = useState(createPanelHost);
   const [heatmapMetric, setHeatmapMetric] = useState<HeatmapMetric>("risk");
   const [pickedPlaces, setPickedPlaces] = useState<PickedPlaces>(NO_PICKED_PLACES);
   const closeDrawer = useCallback(() => setMobileDrawerOpen(false), []);
@@ -34,6 +37,11 @@ export function App() {
   );
   const trip = useTripController(closeDrawer);
   const { response, selectedRoute, baseUtcIso, playback, routeQuery } = trip;
+
+  // On phones the error lives in the closed drawer, so a failed analysis has to open it.
+  useEffect(() => {
+    if (trip.error) setMobileDrawerOpen(true);
+  }, [trip.error]);
 
   const sidebar = (
     <TripSidebarPanel
@@ -55,109 +63,112 @@ export function App() {
   );
 
   return (
-    <Box sx={{ position: "relative", width: "100vw", height: "100dvh", overflow: "hidden" }}>
-      {isMobile ? (
-        <Drawer
-          anchor="left"
-          open={mobileDrawerOpen}
-          onClose={closeDrawer}
-          ModalProps={{ keepMounted: true }}
-          // Leave a strip of map visible so tapping outside the drawer can dismiss it.
-          slotProps={{ paper: { sx: { width: "min(400px, calc(100vw - 56px))" } } }}
-        >
-          {sidebar}
-        </Drawer>
-      ) : (
-        // Desktop: the planner floats over a full-screen map instead of taking a column.
-        <Box sx={{ position: "absolute", top: PANEL_INSET_PX, left: PANEL_INSET_PX, zIndex: 20 }}>
-          {sidebar}
-        </Box>
-      )}
-
-      <Box component="main" sx={{ position: "absolute", inset: 0 }}>
+    <>
+      {createPortal(sidebar, panelHost)}
+      <Box sx={{ position: "relative", width: "100vw", height: "100dvh", overflow: "hidden" }}>
         {isMobile ? (
-          <Fab
-            color="primary"
-            onClick={() => setMobileDrawerOpen(true)}
-            aria-label="Open trip planner"
-            sx={{ position: "absolute", top: 12, left: 12, zIndex: 10, width: 48, height: 48 }}
+          <Drawer
+            anchor="left"
+            open={mobileDrawerOpen}
+            onClose={closeDrawer}
+            ModalProps={{ keepMounted: true }}
+            // Leave a strip of map visible so tapping outside the drawer can dismiss it.
+            slotProps={{ paper: { sx: { width: "min(400px, calc(100vw - 56px))" } } }}
           >
-            <MenuRoundedIcon />
-          </Fab>
-        ) : null}
+            <PanelSlot host={panelHost} />
+          </Drawer>
+        ) : (
+          // Desktop: the planner floats over a full-screen map instead of taking a column.
+          <Box sx={{ position: "absolute", top: PANEL_INSET_PX, left: PANEL_INSET_PX, zIndex: 20 }}>
+            <PanelSlot host={panelHost} />
+          </Box>
+        )}
 
-        <MapCanvas
-          routes={trip.routes}
-          selectedRouteId={selectedRoute?.id ?? null}
-          heatmap={response?.heatmap ?? null}
-          departureUtcIso={response?.meta.departure_utc ?? null}
-          destinationTz={response?.meta.destination_tz ?? "UTC"}
-          originLabel={trip.submittedParams?.origin.label ?? "Origin"}
-          destinationLabel={trip.submittedParams?.destination.label ?? "Destination"}
-          pickedOrigin={pickedPlaces.origin}
-          pickedDestination={pickedPlaces.destination}
-          hourIndex={playback.hourIndex}
-          heatmapMetric={heatmapMetric}
-          focusRequest={trip.focusRequest}
-          fitRequest={trip.fitRequest}
-          onSelectRoute={trip.selectRoute}
-          onMetricChange={setHeatmapMetric}
-        />
+        <Box component="main" sx={{ position: "absolute", inset: 0 }}>
+          {isMobile ? (
+            <Fab
+              color="primary"
+              onClick={() => setMobileDrawerOpen(true)}
+              aria-label="Open trip planner"
+              sx={{ position: "absolute", top: 12, left: 12, zIndex: 10, width: 48, height: 48 }}
+            >
+              <MenuRoundedIcon />
+            </Fab>
+          ) : null}
 
-        <MapLoadingOverlay
-          isFetching={routeQuery.isFetching}
-          hasPreviousResults={response !== null}
-        />
+          <MapCanvas
+            routes={trip.routes}
+            selectedRouteId={selectedRoute?.id ?? null}
+            heatmap={response?.heatmap ?? null}
+            departureUtcIso={response?.meta.departure_utc ?? null}
+            destinationTz={response?.meta.destination_tz ?? "UTC"}
+            originLabel={trip.submittedParams?.origin.label ?? "Origin"}
+            destinationLabel={trip.submittedParams?.destination.label ?? "Destination"}
+            pickedOrigin={pickedPlaces.origin}
+            pickedDestination={pickedPlaces.destination}
+            hourIndex={playback.hourIndex}
+            heatmapMetric={heatmapMetric}
+            focusRequest={trip.focusRequest}
+            fitRequest={trip.fitRequest}
+            onSelectRoute={trip.selectRoute}
+            onMetricChange={setHeatmapMetric}
+          />
 
-        {response && baseUtcIso ? (
-          <Box
-            sx={{
-              position: "absolute",
-              // Sits above the MapLibre attribution strip and, on desktop, right of the panel.
-              bottom: { xs: 28, sm: 32 },
-              left: { xs: 12, md: PANEL_OCCUPIED_PX + 16 },
-              right: { xs: 12, md: 16 },
-              zIndex: 10,
-              display: "flex",
-              justifyContent: "center",
-              pointerEvents: "none",
-            }}
-          >
+          <MapLoadingOverlay
+            isFetching={routeQuery.isFetching}
+            hasPreviousResults={response !== null}
+          />
+
+          {response && baseUtcIso ? (
             <Box
               sx={{
-                width: "100%",
-                maxWidth: 520,
+                position: "absolute",
+                // Sits above the MapLibre attribution strip and, on desktop, right of the panel.
+                bottom: { xs: 28, sm: 32 },
+                left: { xs: 12, md: PANEL_OCCUPIED_PX + 16 },
+                right: { xs: 12, md: 16 },
+                zIndex: 10,
                 display: "flex",
-                flexDirection: "column",
-                gap: 1,
-                pointerEvents: "auto",
+                justifyContent: "center",
+                pointerEvents: "none",
               }}
             >
-              {isMobile && selectedRoute && !routeQuery.isFetching ? (
-                <MobileRouteSummary
-                  route={selectedRoute}
-                  isRecommended={selectedRoute.id === response.meta.recommended_route_id}
-                  destinationTz={response.meta.destination_tz}
-                  onOpenDetails={() => setMobileDrawerOpen(true)}
+              <Box
+                sx={{
+                  width: "100%",
+                  maxWidth: 520,
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 1,
+                  pointerEvents: "auto",
+                }}
+              >
+                {isMobile && selectedRoute && !routeQuery.isFetching ? (
+                  <MobileRouteSummary
+                    route={selectedRoute}
+                    isRecommended={selectedRoute.id === response.meta.recommended_route_id}
+                    destinationTz={response.meta.destination_tz}
+                    onOpenDetails={() => setMobileDrawerOpen(true)}
+                  />
+                ) : null}
+                <HeatmapTimelineBar
+                  hourIndex={playback.hourIndex}
+                  isPlaying={playback.isPlaying}
+                  playbackSpeed={playback.speed}
+                  baseUtcIso={baseUtcIso}
+                  originTz={response.meta.origin_tz}
+                  disabled={response.heatmap.status !== "ok"}
+                  departHour={trip.departHour === null ? null : clampHourIndex(trip.departHour)}
+                  arriveHour={trip.arriveHour}
+                  onHourChange={playback.seek}
+                  onTogglePlay={playback.togglePlay}
+                  onToggleSpeed={playback.toggleSpeed}
                 />
-              ) : null}
-              <HeatmapTimelineBar
-                hourIndex={playback.hourIndex}
-                isPlaying={playback.isPlaying}
-                playbackSpeed={playback.speed}
-                baseUtcIso={baseUtcIso}
-                originTz={response.meta.origin_tz}
-                disabled={response.heatmap.status !== "ok"}
-                departHour={trip.departHour === null ? null : clampHourIndex(trip.departHour)}
-                arriveHour={trip.arriveHour}
-                onHourChange={playback.seek}
-                onTogglePlay={playback.togglePlay}
-                onToggleSpeed={playback.toggleSpeed}
-              />
+              </Box>
             </Box>
-          </Box>
-        ) : null}
+          ) : null}
+        </Box>
       </Box>
-    </Box>
+    </>
   );
 }

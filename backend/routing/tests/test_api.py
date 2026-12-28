@@ -14,6 +14,7 @@ from rest_framework.test import APIClient
 
 from routing.api.exceptions import UpstreamServiceError, UpstreamTimeoutError, api_exception_handler
 from routing.api.serializers import AnalyzeRouteRequestSerializer
+from routing.services.analysis_facts import load_analysis_facts
 from routing.services.weather import reset_weather_quota_window
 
 
@@ -336,7 +337,7 @@ def test_analyze_endpoint_end_to_end_cache_and_demo_storm_isolation(
     assert body["debug"]["open_meteo_locations"] > 0
     analysis_id = body["meta"]["analysis_id"]
     assert isinstance(analysis_id, str)
-    assert isinstance(cache.get(f"briefing-facts:{analysis_id}"), dict)
+    assert load_analysis_facts(analysis_id).trip["why_route_1_won"]
 
     second = client.post(
         "/api/routes/analyze?debug=1",

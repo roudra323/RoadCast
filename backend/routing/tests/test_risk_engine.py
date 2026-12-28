@@ -305,8 +305,7 @@ def test_route_ranking_priorities_and_explanations() -> None:
 
     assert build_recommendation_reason(()) == "No viable truck routes found."
     assert (
-        build_recommendation_reason(rank_routes((r_slow,)))
-        == "Only viable truck corridor returned for this trip."
+        build_recommendation_reason(rank_routes((r_slow,))) == "This is the only truck route found."
     )
 
 
