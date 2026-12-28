@@ -17,7 +17,7 @@
   <img alt="React 18" src="https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black">
   <img alt="TypeScript strict" src="https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white">
   <img alt="MapLibre GL" src="https://img.shields.io/badge/MapLibre-GL-396CB2?logo=maplibre&logoColor=white">
-  <img alt="Tests: 175 backend, 116 frontend" src="https://img.shields.io/badge/tests-175%20backend%20·%20116%20frontend-2EA44F">
+  <img alt="Tests: 298 backend, 129 frontend" src="https://img.shields.io/badge/tests-298%20backend%20·%20129%20frontend-2EA44F">
   <img alt="mypy strict" src="https://img.shields.io/badge/mypy-strict-2A6DB2">
   <img alt="MIT License" src="https://img.shields.io/badge/license-MIT-blue">
 </p>
@@ -44,6 +44,7 @@
   - [7. The 0–48 hour weather layer](#7-the-048-hour-weather-layer)
   - [8. Caching, quotas and failure handling](#8-caching-quotas-and-failure-handling)
   - [9. AI trip briefing](#9-ai-trip-briefing)
+  - [10. Typed trips and trip questions](#10-typed-trips-and-trip-questions)
 - [Frontend engineering](#frontend-engineering)
 - [Architecture](#architecture)
 - [Tech stack](#tech-stack)
@@ -92,28 +93,32 @@ clock), the **cargo weight** and a **checkpoint interval** (every 10, 25 or 50 m
 | 🛡️ | **Quota guard and graceful degradation**: rolling 60 s budget, checkpoints fetched first, units verified | Free-tier limits and upstream failures never produce silent wrong answers. |
 | 🧪 | **Demo storm mode isolated from the cache** | Warnings can be shown on calm days without fake weather leaking into real results. |
 | 🤖 | **Grounded AI briefing with layered fallback**: free OpenRouter models first, then Gemini across models and Google Cloud projects, all inside one 25 s budget | The AI only narrates facts the backend already decided, never scores or ranks; paid models can never be called, and an AI outage just hides the card. |
-| ✅ | **Strict quality gates**: Ruff, mypy strict, Oxlint, Prettier, `tsc`, 343 tests, zero warnings | Every change is checked the same way. |
+| ✅ | **Strict quality gates**: Ruff, mypy strict, Oxlint, Prettier, `tsc`, 412 tests, zero warnings | Every change is checked the same way. |
 
 ---
 
 ## Screenshots
 
-| Trip planner | Ranked routes |
+| Describe your trip, AI fills the form | AI briefing and trip questions |
 | :---: | :---: |
-| <img src="docs/screenshots/trip-planner.png" alt="Trip planner form filled in for Denver to Salt Lake City" width="100%"> | <img src="docs/screenshots/ranked-routes.png" alt="Ranked route cards and the selected route on the map" width="100%"> |
+| <img src="docs/screenshots/trip-planner.png" alt="A typed trip, Denver to Salt Lake City, with every form field filled in from it" width="100%"> | <img src="docs/screenshots/ai-briefing.png" alt="AI trip briefing, and an answer to the question Where is the wind worst?" width="100%"> |
 | **Checkpoint detail** | **Wind layer** |
-| <img src="docs/screenshots/checkpoint-detail.png" alt="Checkpoint card at mile 125 showing Severe wind with load escalation" width="100%"> | <img src="docs/screenshots/wind-layer.png" alt="Map with the regional wind forecast layer turned on" width="100%"> |
+| <img src="docs/screenshots/checkpoint-detail.png" alt="Checkpoint card at mile 325 showing No Travel wind with load escalation" width="100%"> | <img src="docs/screenshots/wind-layer.png" alt="Map with the regional wind forecast layer turned on" width="100%"> |
 
 <p align="center">
   <img src="docs/screenshots/mobile.png" alt="RoadCast on a phone: map, route summary and timeline" width="280"><br>
   <em>On phones the planner becomes a drawer and the map fills the screen.</em>
 </p>
 
+The storm in these screenshots comes from demo storm mode; it is not real weather.
+
 ---
 
 ## Features
 
 ### Trip planning
+- **Describe your trip** (optional AI): type *"42,000 lb from Denver to Salt Lake City, tomorrow
+  6am"* and RoadCast fills in the form for you to check. It never starts the analysis itself.
 - **Place search** with autocomplete (TomTom Search). Each place carries its time zone.
 - **Departure on the origin's clock**, from now up to 7 days ahead (the forecast limit).
 - **Cargo weight** (0–150,000 lb) and **checkpoint interval** (10, 25 or 50 mi).
@@ -136,6 +141,8 @@ clock), the **cargo weight** and a **checkpoint interval** (every 10, 25 or 50 m
 - **AI trip briefing** (optional; free OpenRouter models, then Gemini): a short plain-English summary above the route cards,
   written only from RoadCast's own results. It never ranks or scores; if the AI is unavailable the
   card simply doesn't appear.
+- **Ask about this trip** (optional AI): ask *"Where is the wind worst?"* or *"Why not Route C?"*
+  and get a short answer from RoadCast's own results, or a clear note when they don't cover it.
 
 ### Map
 - **All routes at once:** the selected route is coloured by risk, the others are grey. Click a
@@ -269,7 +276,7 @@ Travel miles, the app recommends delaying the trip.
 | **Weather quota** | A rolling 60-second count of Open-Meteo locations (limit 480/min). Near the limit, checkpoint weather is fetched first and the map layer is marked temporarily unavailable. |
 | **Parallel fetching** | Weather is requested in batches of 60 locations across up to 4 threads. |
 | **Upstream failures** | Timeouts or HTTP 429 serve the older cached forecast, marked "Cached". With no data at all, the checkpoint says the forecast is unavailable instead of guessing. |
-| **Rate limits** | 10 analyses, 10 AI briefings and 60 place searches per minute per client. |
+| **Rate limits** | 10 analyses, 10 AI briefings, 10 trip questions, 10 typed trips and 60 place searches per minute per client. |
 | **AI briefing** | One AI call per analysis, cached 30 min. Free OpenRouter models are tried first (paid models are never called); if they are busy or the daily free limit is used up, Gemini takes over. Within Gemini, on HTTP 429/503 or a timeout it falls back to the same model on the next Google Cloud project, then to the next model; busy targets are skipped until their cooldown ends, and a model that times out is skipped on every project. The whole chain, across both providers, stops after 25 s so the browser always gets an answer. |
 | **Errors** | One JSON shape for every error, with a fixed code the frontend turns into a readable message (see [REST API](#rest-api)). |
 | **Secrets** | The TomTom key and Django secret stay on the server and never appear in errors, logs or the browser bundle. |
@@ -293,9 +300,24 @@ never wait on the AI.
 | **No free-text input** | The endpoint accepts only a UUID, so it can't be used as a general chatbot, and invented "results" can't be sent in. |
 | **Provider order** | Free OpenRouter models first (only `:free` ids or `openrouter/free` are ever called), then Gemini, best model on every Google Cloud project before the next model. |
 | **Smart fallback** | An account problem (daily free limit, no credit, bad key) skips the whole provider; a busy, slow or failing model skips just that model; Gemini quota errors move to the next project. Paused targets are skipped without being called until their cooldown ends. |
-| **Speed** | One 25 s budget shared by every attempt (under the browser's 30 s timeout), and low reasoning effort for quick answers. |
+| **Speed** | One 25 s budget shared by every attempt, enforced on the whole request (under the browser's 30 s timeout), and low reasoning effort for quick answers. |
 | **Fail closed** | Answers must match a strict JSON schema and pass length checks on the server; anything cut off or malformed is discarded. If no provider answers, the card simply doesn't appear. |
 | **Cost and limits** | One AI call per analysis (the briefing is cached), 10 briefings per minute per client, and free tiers only. |
+
+### 10. Typed trips and trip questions
+
+Both features use the same providers, time budget and strict validation as the briefing. Typed text
+is limited to 300 characters.
+
+| Concern | How it's handled |
+| :--- | :--- |
+| **Typed trip: who does what** | The AI only picks out the words. Place search supplies the coordinates, and Python converts units and works out the date on the origin's clock. |
+| **Typed trip: unclear details** | Anything missing, vague ("tomorrow morning") or out of range stays blank with a short note. Places on different continents are skipped, and a place name that doesn't match the text is pointed out. |
+| **Questions: grounding** | Answers use the stored results of that analysis. Python finds the peak wind, gusts, rain and snow, so the model never has to search for the maximum. |
+| **Questions: off topic** | Anything the results don't cover, such as road closures, gets a fixed reply instead of model text. |
+| **Cost and limits** | One AI request per new text or question (more if a model fails); repeats are cached for 30 min. Both share the briefing's free daily limits. |
+
+---
 
 ## Frontend engineering
 
@@ -322,7 +344,7 @@ never wait on the AI.
 │ React + MUI sidebar          MapLibre GL map (WebGL)              │
 │ TanStack Query + Zod  ───►   routes · checkpoints · heatmap · truck│
 └───────────────┬──────────────────────────────────────────────────┘
-                │  /api/geocode   /api/routes/analyze   /api/routes/briefing
+                │  /api/geocode   /api/routes/*   /api/trips/parse
 ┌───────────────▼──────────── Django REST API ─────────────────────┐
 │ views ─► orchestrator ─► tomtom_routing  (truck routes, detours)  │
 │                       ├► geospatial      (checkpoints, ETAs, HOS, │
@@ -333,11 +355,12 @@ never wait on the AI.
 │                       ├► risk_engine     (scoring + ranking)       │
 │                       ├► heatmap         (0–48 h corridor grid)    │
 │                       └► briefing ─► ai_chain (OpenRouter → Gemini)│
+│ views ─► trip_questions, trip_parser ─► ai_chain                  │
 │ cache: in-memory (single instance) or Redis                       │
 └───────────────┬────────────────────────────┬─────────────────────┘
                 ▼                            ▼
         TomTom Routing + Search       Open-Meteo hourly forecast
-                     (+ OpenRouter free models and Gemini for the briefing)
+                     (+ OpenRouter free models and Gemini for the AI features)
 ```
 
 ```text
@@ -346,7 +369,7 @@ RoadCast/
 │   ├── config/              settings, URLs, WSGI
 │   └── routing/
 │       ├── api/             request validation, views, error envelope
-│       ├── services/        routing, geospatial, time zones, weather, risk engine, heatmap, storm overlay, AI briefing
+│       ├── services/        routing, geospatial, time zones, weather, risk engine, heatmap, storm overlay, AI features
 │       └── tests/           pytest suites (domain rules, API, edge cases)
 ├── frontend/                React + TypeScript SPA (Vite, pnpm)
 │   └── src/
@@ -370,7 +393,7 @@ RoadCast/
 | **Backend** | Python 3.12, Django 5, Django REST Framework, `httpx`, `timezonefinder` + `zoneinfo`, Gunicorn |
 | **Frontend** | React 18, TypeScript (strict), Vite 6, Material UI 6 (+ MUI X date pickers), MapLibre GL JS via `react-map-gl`, TanStack Query 5, React Hook Form, Zod |
 | **Map tiles** | OpenFreeMap (OpenStreetMap data) |
-| **External APIs** | TomTom Routing v1 and Search v2 (server-side key), Open-Meteo forecast (no key), OpenRouter free models and Google Gemini for the optional briefing (server-side keys, plain `httpx`, no SDK) |
+| **External APIs** | TomTom Routing v1 and Search v2 (server-side key), Open-Meteo forecast (no key), OpenRouter free models and Google Gemini for the optional AI features (server-side keys, plain `httpx`, no SDK) |
 | **Caching** | Django in-memory cache by default; Redis when `REDIS_URL` is set |
 | **Quality tools** | Backend: Ruff, mypy (strict), pytest. Frontend: Oxlint, Prettier, `tsc`, Vitest |
 | **Packaging** | `uv` (backend), `pnpm` (frontend), Dockerfile for the backend |
@@ -379,7 +402,7 @@ RoadCast/
 
 ## Testing and quality
 
-**343 automated tests** (225 backend, 118 frontend), and every check must pass with zero errors and
+**427 automated tests** (298 backend, 129 frontend), and every check must pass with zero errors and
 zero warnings:
 
 ```bash
@@ -406,7 +429,8 @@ pnpm run test            # vitest
 | `test_timezones.py` | Cross-border trips, DST gaps and repeated hours, the past-departure grace window. |
 | `test_tomtom_routing.py` | Truck parameters, duplicate filtering, detour search, route naming. |
 | `test_api*.py`, `test_*_edge_cases.py` | Request validation, error codes, throttling, `?debug=1`. |
-| `test_briefing.py`, `test_openrouter.py`, `test_gemini.py` | Briefing facts and validation, one AI call per analysis, free-only OpenRouter models, fallback order and cooldown scopes, the shared time budget, keys never in errors. No test can reach a real AI provider. |
+| `test_briefing.py`, `test_openrouter.py`, `test_gemini.py`, `test_ai_http.py` | Briefing facts and validation, one AI call per analysis, free-only OpenRouter models, fallback order and cooldown scopes, the shared time budget, keys never in errors. No test can reach a real AI provider. |
+| `test_trip_questions.py`, `test_trip_parser.py` | Weather peaks, answer validation and caching, off-topic replies, day words on the origin's clock, DST gaps, weight units, place matching. |
 | Frontend (Vitest) | Response schemas, time-zone formatting (PST vs PDT), map layer builders, playback maths, truck interpolation, colour contrast, error messages. |
 
 ---
@@ -448,8 +472,9 @@ Vite forwards `/api/*` requests to the backend during development.
 | `DJANGO_ALLOWED_HOSTS`, `CORS_ALLOWED_ORIGINS` | backend | Allowed hosts and the frontend origin(s). |
 | `REDIS_URL` | backend | Optional. Use Redis instead of the in-memory cache. |
 | `TRUCK_TARE_WEIGHT_LB` | backend | Empty truck weight added to the cargo for TomTom (default 35,000 lb). |
-| `OPENROUTER_API_KEY`, `OPENROUTER_MODELS` | backend | Optional AI briefing, tried first. Only free models (`:free` or `openrouter/free`) are ever called. |
-| `GEMINI_API_KEYS`, `GEMINI_MODELS` | backend | Optional AI briefing. One key per Google Cloud project, and model IDs best-first (both comma-separated). Leave the keys empty to turn the feature off. |
+| `OPENROUTER_API_KEY`, `OPENROUTER_MODELS` | backend | Optional AI features, tried first. Only free models (`:free` or `openrouter/free`) are ever called. |
+| `GEMINI_API_KEYS`, `GEMINI_MODELS` | backend | Optional AI features. One key per Google Cloud project, and model IDs best-first (both comma-separated). Leave these keys and `OPENROUTER_API_KEY` empty to turn the AI features off. |
+| `THROTTLE_RATE_ASK`, `THROTTLE_RATE_TRIP_PARSE` | backend | Per-client limits for trip questions and typed trips (default 10/min each). |
 | `VITE_API_BASE_URL` | frontend | Backend URL for production builds. |
 
 See [`backend/.env.example`](backend/.env.example) and
@@ -465,6 +490,8 @@ See [`backend/.env.example`](backend/.env.example) and
 | `GET` | `/api/geocode?q=<query>` | Place autocomplete with each place's time zone (60/min) |
 | `POST` | `/api/routes/analyze` | Ranked routes, checkpoints, the "Why #1" reason, the 0–48 h weather grid and an `analysis_id` (10/min) |
 | `POST` | `/api/routes/briefing` | AI briefing for a recent analysis; the body is only `{"analysis_id": "…"}` (10/min) |
+| `POST` | `/api/routes/ask` | Answer one question about a recent analysis: `{"analysis_id": "…", "question": "…"}` (10/min) |
+| `POST` | `/api/trips/parse` | Turn a typed trip into form values: `{"text": "…"}` (10/min) |
 
 **Example request:**
 
@@ -500,8 +527,8 @@ many weather locations were fetched from Open-Meteo, cache hits and misses, and 
 | 502 | `no_route_found` | No truck-legal route exists between the points. |
 | 502 / 504 | `routing_unavailable`, `geocode_unavailable`, `weather_unavailable` | A provider failed (502) or timed out (504). |
 | 502 | `provider_not_configured` | The server has no TomTom key. |
-| 404 | `analysis_expired` | Briefing asked for an unknown `analysis_id` or one older than 30 minutes. |
-| 503 | `ai_unavailable` | AI briefing is off, every model and project is busy, or the answer failed validation. |
+| 404 | `analysis_expired` | Briefing or answer asked for an unknown `analysis_id` or one older than 30 minutes. |
+| 503 | `ai_unavailable` | AI is off, every model and project is busy, or the answer failed validation. |
 | 500 | `internal_error` | Unexpected error; logged on the server, generic message to the client. |
 
 Full request and response schemas are in [ARCHITECTURE.md](ARCHITECTURE.md).
