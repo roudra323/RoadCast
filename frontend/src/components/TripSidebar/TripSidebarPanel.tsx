@@ -2,9 +2,11 @@ import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
 import { Box, Collapse, IconButton, Stack, Typography } from "@mui/material";
 import { memo } from "react";
 import { AdvisoryBanner } from "@/components/TripSidebar/AdvisoryBanner";
+import { AnalysisErrorAlert } from "@/components/TripSidebar/AnalysisErrorAlert";
 import { RouteSummaryList } from "@/components/TripSidebar/RouteSummaryList";
 import { TripBriefingCard } from "@/components/TripSidebar/TripBriefingCard";
 import { TripForm } from "@/components/TripSidebar/TripForm";
+import { TripQuestionCard } from "@/components/TripSidebar/TripQuestionCard";
 import { TripSummaryBar } from "@/components/TripSidebar/TripSummaryBar";
 import type {
   AnalyzeRouteRequest,
@@ -27,7 +29,6 @@ export interface TripSidebarPanelProps {
   readonly isFetching: boolean;
   readonly isShowingPreviousResults: boolean;
   readonly error: ErrorPresentation | null;
-  /** Lifted to App so the drawer/docked swap at the `md` breakpoint cannot reset it. */
   readonly isFormOpen: boolean;
   readonly onFormOpenChange: (isOpen: boolean) => void;
   readonly onSubmitTrip: (payload: AnalyzeRouteRequest) => void;
@@ -46,6 +47,7 @@ export interface TripSidebarPanelProps {
  */
 export const TripSidebarPanel = memo(function TripSidebarPanel(props: TripSidebarPanelProps) {
   const { submittedTrip, response, isFetching } = props;
+  const analysisId = props.isShowingPreviousResults ? null : (response?.meta.analysis_id ?? null);
   const showSummary = submittedTrip !== null && !props.isFormOpen;
 
   return (
@@ -91,6 +93,8 @@ export const TripSidebarPanel = memo(function TripSidebarPanel(props: TripSideba
           ) : null}
         </Stack>
 
+        {props.error ? <AnalysisErrorAlert error={props.error} onRetry={props.onRetry} /> : null}
+
         {/* One stack item, so the collapsed form never leaves a doubled spacing gap. */}
         <Box>
           {showSummary ? (
@@ -112,13 +116,10 @@ export const TripSidebarPanel = memo(function TripSidebarPanel(props: TripSideba
           staleWeatherUsed={Boolean(response?.meta.stale_weather_used)}
           heatmapUnavailable={response?.heatmap.status === "temporarily_unavailable"}
           routeNotice={response?.meta.route_notice ?? null}
-          error={props.error}
-          onRetry={props.onRetry}
         />
 
-        <TripBriefingCard
-          analysisId={props.isShowingPreviousResults ? null : (response?.meta.analysis_id ?? null)}
-        />
+        <TripBriefingCard analysisId={analysisId} />
+        {analysisId !== null ? <TripQuestionCard key={analysisId} analysisId={analysisId} /> : null}
 
         <RouteSummaryList
           routes={response?.routes ?? []}

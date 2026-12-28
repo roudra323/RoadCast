@@ -1,5 +1,4 @@
-import { Alert, AlertTitle, Button, Stack, Typography } from "@mui/material";
-import type { ErrorPresentation } from "@/utils/errorPresentation";
+import { Alert, Stack } from "@mui/material";
 
 export interface AdvisoryBannerProps {
   readonly demoStormActive: boolean;
@@ -7,27 +6,22 @@ export interface AdvisoryBannerProps {
   readonly staleWeatherUsed: boolean;
   readonly heatmapUnavailable: boolean;
   readonly routeNotice: string | null;
-  readonly error: ErrorPresentation | null;
-  readonly onRetry: () => void;
 }
 
-/** Alerts for demo storm mode, a recommended delay, stale weather, missing heatmap, route notices and request errors. */
+/** Alerts for demo storm mode, a recommended delay, stale weather, missing heatmap and route notices. */
 export function AdvisoryBanner({
   demoStormActive,
   delayRecommended,
   staleWeatherUsed,
   heatmapUnavailable,
   routeNotice,
-  error,
-  onRetry,
 }: AdvisoryBannerProps) {
   if (
     !demoStormActive &&
     !delayRecommended &&
     !staleWeatherUsed &&
     !heatmapUnavailable &&
-    !routeNotice &&
-    !error
+    !routeNotice
   ) {
     return null;
   }
@@ -36,49 +30,25 @@ export function AdvisoryBanner({
     <Stack spacing={1}>
       {demoStormActive ? (
         <Alert severity="warning" variant="outlined">
-          Demo Storm Mode Active — Simulated storm cell overlaid for deterministic testing.
+          Demo storm mode is on. The storm shown is made up, not real weather.
         </Alert>
       ) : null}
       {delayRecommended ? (
         <Alert severity="error">
-          No Safe Route — All candidate corridors encounter No Travel conditions. Delay departure
-          recommended.
+          No safe route right now. Every route has No Travel conditions. Consider leaving later.
         </Alert>
       ) : null}
       {staleWeatherUsed ? (
         <Alert severity="info">
-          Serving cached weather forecast for one or more corridor cells due to upstream rate
-          limits.
+          Some forecasts may be slightly out of date because fresh data wasn't available.
         </Alert>
       ) : null}
       {heatmapUnavailable ? (
         <Alert severity="info">
-          0–48h corridor heatmap temporarily unavailable due to weather API quota protection; route
-          checkpoints remain active.
+          The 48-hour weather layer is unavailable right now. Route checkpoints still work.
         </Alert>
       ) : null}
       {routeNotice ? <Alert severity="info">{routeNotice}</Alert> : null}
-      {error ? (
-        <Alert
-          severity={error.severity}
-          role="alert"
-          action={
-            error.retryable ? (
-              <Button color="inherit" size="small" onClick={onRetry} sx={{ fontWeight: 700 }}>
-                Retry
-              </Button>
-            ) : undefined
-          }
-        >
-          <AlertTitle sx={{ mb: 0.25 }}>{error.title}</AlertTitle>
-          {error.message}
-          {error.hint ? (
-            <Typography variant="caption" component="p" sx={{ mt: 0.5 }}>
-              {error.hint}
-            </Typography>
-          ) : null}
-        </Alert>
-      ) : null}
     </Stack>
   );
 }

@@ -7,14 +7,18 @@ import { Controller, useForm } from "react-hook-form";
 import { DepartureField } from "@/components/TripSidebar/DepartureField";
 import { LocationField } from "@/components/TripSidebar/LocationField";
 import { IntervalToggleField, TripModeSwitches } from "@/components/TripSidebar/TripOptionFields";
-import type { AnalyzeRouteRequest } from "@/features/routes/routes.schema";
+import { TripTextFill } from "@/components/TripSidebar/TripTextFill";
+import { MAX_LOAD_WEIGHT_LB, type AnalyzeRouteRequest } from "@/features/routes/routes.schema";
 import {
   EMPTY_TRIP_FORM,
   tripFormSchema,
   type TripFormValues,
 } from "@/features/routes/tripForm.schema";
+import { useTripDraftMutation } from "@/features/tripParse/tripParse.hook";
+import type { TripDraft } from "@/features/tripParse/tripParse.schema";
 import { normalizeIanaTimeZone } from "@/utils/formatTime";
 import type { PickedPlace } from "@/utils/tripConstraints";
+import { applyTripDraft } from "@/features/tripParse/tripDraft";
 
 export interface TripFormProps {
   /** Last analyzed trip; seeds the form so a remount keeps what the user entered. */
@@ -35,13 +39,27 @@ export function TripForm({
   const [defaultValues] = useState<TripFormValues>(() => initialTrip ?? EMPTY_TRIP_FORM);
   const {
     control,
+    getValues,
     handleSubmit,
+    reset,
     watch,
     formState: { errors },
   } = useForm<TripFormValues>({
     resolver: zodResolver(tripFormSchema),
     defaultValues,
   });
+
+  // Changes when AI fills the form; remounts the place boxes, which keep their own typed text.
+  const [fillCount, setFillCount] = useState(0);
+  const draftMutation = useTripDraftMutation();
+  const isFilling = draftMutation.isPending;
+
+  const fillFromDraft = (draft: TripDraft) => {
+    reset(applyTripDraft(draft, getValues()));
+    setFillCount((count) => count + 1);
+    onPlaceChange?.("origin", draft.origin);
+    onPlaceChange?.("destination", draft.destination);
+  };
 
   const origin = watch("origin");
   const destination = watch("destination");
@@ -56,10 +74,26 @@ export function TripForm({
       onSubmit={handleSubmit((values) => {
         // The resolver already validated `values`; parsing again yields the strict request type.
         onSubmitTrip(tripFormSchema.parse(values));
+        draftMutation.reset();
       })}
     >
       <Stack spacing={2}>
+        <TripTextFill
+          draftMutation={draftMutation}
+          disabled={isSubmitting}
+          onFill={fillFromDraft}
+        />
+      </Stack>
+
+      {/* Locked while AI fills the form, so its answer can never overwrite a newer edit. */}
+      <Stack
+        component="fieldset"
+        disabled={isFilling}
+        spacing={2}
+        sx={{ border: 0, m: 0, mt: 2, p: 0, minWidth: 0, opacity: isFilling ? 0.6 : 1 }}
+      >
         <LocationField
+          key={`origin-${fillCount}`}
           name="origin"
           label="Origin"
           leadingIcon={
@@ -72,6 +106,7 @@ export function TripForm({
         />
 
         <LocationField
+          key={`destination-${fillCount}`}
           name="destination"
           label="Destination"
           leadingIcon={<PlaceRoundedIcon sx={{ fontSize: 20, color: "primary.main" }} />}
@@ -104,14 +139,17 @@ export function TripForm({
               onBlur={field.onBlur}
               inputRef={field.ref}
               error={Boolean(errors.load_weight_lb)}
-              helperText={errors.load_weight_lb?.message ?? "Cargo only, 0–150,000 lb."}
+              helperText={
+                errors.load_weight_lb?.message ??
+                `Cargo only, 0–${MAX_LOAD_WEIGHT_LB.toLocaleString("en-US")} lb.`
+              }
               slotProps={{
                 // Same pattern as the other fields: label always raised, grey prompt inside.
                 inputLabel: { shrink: true },
                 input: {
                   endAdornment: <InputAdornment position="end">lb</InputAdornment>,
                 },
-                htmlInput: { min: 0, max: 150_000, step: 1, inputMode: "numeric" },
+                htmlInput: { min: 0, max: MAX_LOAD_WEIGHT_LB, step: 1, inputMode: "numeric" },
               }}
             />
           )}
@@ -120,7 +158,7 @@ export function TripForm({
         <IntervalToggleField control={control} />
         <TripModeSwitches control={control} />
 
-        <Button type="submit" variant="contained" fullWidth disabled={isSubmitting}>
+        <Button type="submit" variant="contained" fullWidth disabled={isSubmitting || isFilling}>
           {isSubmitting ? "Analyzing Routes..." : "Analyze Routes"}
         </Button>
       </Stack>
