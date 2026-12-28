@@ -127,11 +127,8 @@ def test_short_trip_below_interval_has_origin_and_destination_only(
         abs=0.02,
     )
     assert body["meta"]["routes_found"] == 1
-    assert body["meta"]["route_notice"].startswith("Only 1 distinct")
-    assert (
-        body["meta"]["recommendation_reason"]
-        == "Only viable truck corridor returned for this trip."
-    )
+    assert body["meta"]["route_notice"].startswith("Only 1 different")
+    assert body["meta"]["recommendation_reason"] == "This is the only truck route found."
     assert sum("tomtom.com" in url for url in calls) == 1  # < 30 mi: no detour probes
 
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -32,6 +33,8 @@ from routing.types import (
     RouteStepBoundary,
 )
 
+logger = logging.getLogger(__name__)
+
 TOMTOM_ROUTING_BASE_URL: Final[str] = "https://api.tomtom.com/routing/1/calculateRoute"
 LB_TO_KG: Final[float] = 0.453592
 METERS_TO_MILES: Final[float] = 1.0 / 1609.344
@@ -44,6 +47,9 @@ OVERLAP_PROXIMITY_MILES: Final[float] = 10.0
 MIN_DETOUR_SPAN_MILES: Final[float] = 30.0
 CARDINAL_SUFFIXES: Final[frozenset[str]] = frozenset(
     {"N", "S", "E", "W", "NORTH", "SOUTH", "EAST", "WEST"},
+)
+DETOURS_UNCHECKED: Final[str] = (
+    "Some routes couldn't be checked just now. Analyze again in a minute to look for more."
 )
 ROUTE_SLOTS: Final[tuple[tuple[str, str], ...]] = (
     ("route-a", "Route A"),
@@ -367,7 +373,10 @@ def _try_detour_waypoint(
     depart_at_iso: str,
     gross_weight_kg: int,
 ) -> _ParsedCandidate | None:
-    """Query TomTom through one synthetic via-waypoint, returning None on unroutable detours."""
+    """Ask TomTom for a route through one side point; None when no such route exists.
+
+    A timeout, rate limit or outage is raised: it says nothing about whether the route exists.
+    """
     coords_path = (
         f"{origin.lat:.5f},{origin.lon:.5f}:"
         f"{via.lat:.5f},{via.lon:.5f}:"
@@ -382,8 +391,10 @@ def _try_detour_waypoint(
             max_alternatives="0",
         )
         candidates = _parse_candidates(payload)
-    except DomainError:
-        return None
+    except DomainError as exc:
+        if exc.error_code == NO_ROUTE_FOUND:
+            return None
+        raise
     best = candidates[0]
     return _ParsedCandidate(
         distance_miles=best.distance_miles,
@@ -403,28 +414,37 @@ def _collect_detour_candidates(
     api_key: str,
     depart_at_iso: str,
     gross_weight_kg: int,
-) -> list[_ParsedCandidate]:
-    """Attempt bounded perpendicular via-waypoint detours when primary results yield < 3 routes."""
+) -> tuple[list[_ParsedCandidate], bool]:
+    """Try up to two side detours when TomTom returns fewer than three routes.
+
+    Returns the routes, and whether every detour that was needed could be checked.
+    """
     direct_miles = haversine_miles(
         LatLon(lat=origin.lat, lon=origin.lon),
         LatLon(lat=destination.lat, lon=destination.lon),
     )
     if len(candidates) >= MAX_ROUTES or direct_miles < MIN_DETOUR_SPAN_MILES:
-        return candidates
+        return candidates, True
 
     fastest_sec = min(cand.driving_time_sec for cand in candidates)
     max_allowed_sec = fastest_sec * DETOUR_MAX_TIME_RATIO if fastest_sec > 0 else float("inf")
     waypoints = _compute_detour_waypoints(origin, destination, candidates)
 
+    all_checked = True
     for via in waypoints:
-        detour = _try_detour_waypoint(
-            origin,
-            destination,
-            via,
-            api_key=api_key,
-            depart_at_iso=depart_at_iso,
-            gross_weight_kg=gross_weight_kg,
-        )
+        try:
+            detour = _try_detour_waypoint(
+                origin,
+                destination,
+                via,
+                api_key=api_key,
+                depart_at_iso=depart_at_iso,
+                gross_weight_kg=gross_weight_kg,
+            )
+        except DomainError as exc:
+            logger.warning("Detour lookup failed (%s)", exc.error_code)
+            all_checked = False
+            continue
         if detour is None or detour.driving_time_sec > max_allowed_sec:
             continue
         if any(
@@ -434,8 +454,8 @@ def _collect_detour_candidates(
             continue
         candidates.append(detour)
         if len(candidates) >= MAX_ROUTES:
-            break
-    return candidates
+            return candidates, True
+    return candidates, all_checked
 
 
 def _format_route_label(
@@ -460,7 +480,7 @@ def _format_route_label(
 def _finalize_routes(
     candidates: Sequence[_ParsedCandidate],
 ) -> tuple[tuple[RawTomTomRoute, ...], str | None]:
-    """Attach stable route IDs/labels and compute an honest notice if fewer than 3 routes exist."""
+    """Attach stable route IDs/labels and add a note when there are fewer than three."""
     routes: list[RawTomTomRoute] = []
     for idx, cand in enumerate(candidates[:MAX_ROUTES]):
         route_id, slot_name = ROUTE_SLOTS[idx]
@@ -485,10 +505,7 @@ def _finalize_routes(
     notice: str | None = None
     if len(routes) < MAX_ROUTES:
         plural = "s" if len(routes) != 1 else ""
-        notice = (
-            f"Only {len(routes)} distinct truck-legal highway corridor{plural} "
-            "available between these locations."
-        )
+        notice = f"Only {len(routes)} different truck route{plural} found between these places."
     return tuple(routes), notice
 
 
@@ -522,7 +539,7 @@ def fetch_truck_routes(
         max_alternatives=PRIMARY_MAX_ALTERNATIVES,
     )
     candidates = _dedupe_primary_candidates(_parse_candidates(payload))
-    candidates = _collect_detour_candidates(
+    candidates, all_checked = _collect_detour_candidates(
         origin,
         destination,
         candidates,
@@ -531,6 +548,9 @@ def fetch_truck_routes(
         gross_weight_kg=gross_weight_kg,
     )
     routes, route_notice = _finalize_routes(candidates)
+    if not all_checked:
+        # Not cached, so the next analysis can look for the missing routes.
+        return RouteFetchOutcome(routes=routes, route_notice=DETOURS_UNCHECKED, cache_hit=False)
 
     ttl_sec = int(getattr(settings, "ROUTE_CACHE_TTL_SEC", 1800))
     cache.set(

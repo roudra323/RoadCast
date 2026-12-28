@@ -15,7 +15,8 @@ from routing.api.exceptions import (
     UpstreamTimeoutError,
 )
 from routing.services.tomtom import compute_gross_weight_kg, fetch_truck_routes
-from routing.types import LatLon, LocationInput
+from routing.services.tomtom_routing import DETOURS_UNCHECKED
+from routing.types import LatLon, LocationInput, RouteFetchOutcome
 
 
 @pytest.fixture(autouse=True)
@@ -244,9 +245,7 @@ def test_via_waypoint_detour_fallback_accepts_fast_distinct_and_rejects_slow_cor
         load_weight_lb=25_000,
     )
     assert len(rejected.routes) == 2
-    assert rejected.route_notice == (
-        "Only 2 distinct truck-legal highway corridors available between these locations."
-    )
+    assert rejected.route_notice == ("Only 2 different truck routes found between these places.")
 
 
 @override_settings(TOMTOM_API_KEY="secret-test-tomtom-key")
@@ -298,3 +297,38 @@ def test_routing_errors_never_leak_api_key(monkeypatch: pytest.MonkeyPatch) -> N
             load_weight_lb=30_000,
         )
     assert "secret-test-tomtom-key" not in str(err_exc.value)
+
+
+@override_settings(TOMTOM_API_KEY="secret-test-tomtom-key")
+def test_failed_detour_lookup_is_not_cached_as_no_other_route(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A rate-limited detour says so, and the next analysis asks TomTom again."""
+    detour_status = 429
+    primary_calls = 0
+
+    def _fake_get(_self: httpx.Client, _url: str, *, params: dict[str, str]) -> httpx.Response:
+        """Return one route, then fail every detour lookup with detour_status."""
+        nonlocal primary_calls
+        if params["maxAlternatives"] != "2":
+            return httpx.Response(detour_status)
+        primary_calls += 1
+        route = _build_route_json(_north_corridor(), length_m=1_630_000, travel_sec=54_000)
+        return httpx.Response(200, json={"routes": [route]})
+
+    monkeypatch.setattr(httpx.Client, "get", _fake_get)
+    depart = datetime.now(tz=UTC) + timedelta(hours=2)
+
+    def _fetch() -> RouteFetchOutcome:
+        return fetch_truck_routes(
+            origin=_origin_la(),
+            destination=_dest_denver(),
+            departure_utc=depart,
+            load_weight_lb=25_000,
+        )
+
+    assert _fetch().route_notice == DETOURS_UNCHECKED
+    detour_status = 400  # TomTom's "no such route" is a real answer, so it may be cached.
+    assert _fetch().route_notice == "Only 1 different truck route found between these places."
+    assert _fetch().cache_hit is True
+    assert primary_calls == 2

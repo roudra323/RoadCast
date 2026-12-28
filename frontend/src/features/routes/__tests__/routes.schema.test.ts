@@ -47,8 +47,7 @@ describe("routes Zod schemas", () => {
         destination_tz: "America/Denver",
         routes_requested: 3,
         routes_found: 2,
-        route_notice:
-          "Only 2 distinct truck-legal highway corridors available between these locations.",
+        route_notice: "Only 2 different truck routes found between these places.",
         delay_recommended: false,
         hos_applied: true,
         stale_weather_used: false,
